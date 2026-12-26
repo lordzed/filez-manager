@@ -238,17 +238,37 @@ pub fn ui_icon(painter: &Painter, rect: Rect, icon: UiIcon, color: Color32) {
             line((18.0, 11.0), (12.0, 5.0));
         }
         UiIcon::Refresh => {
-            let mut pts = Vec::new();
-            for i in 0..=26 {
-                let a = (i as f32 / 26.0) * std::f32::consts::TAU * 0.82 - 2.2;
-                pts.push(p(12.0 + a.cos() * 7.0, 12.0 + a.sin() * 7.0));
+            // Clockwise circular arrow: a smooth open ring plus a filled
+            // arrowhead on the leading end, kept inside the 24-unit grid.
+            let radius = 6.6_f32;
+            let start = 0.9_f32;
+            let sweep = std::f32::consts::TAU - 1.75;
+            let steps = 36;
+            let mut pts = Vec::with_capacity(steps + 1);
+            for i in 0..=steps {
+                let a = start + sweep * i as f32 / steps as f32;
+                pts.push(p(12.0 + a.cos() * radius, 12.0 + a.sin() * radius));
             }
-            let head_a = 0.82 * std::f32::consts::TAU - 2.2;
-            let tip = p(12.0 + head_a.cos() * 7.0, 12.0 + head_a.sin() * 7.0);
             painter.add(Shape::line(pts, st));
-            painter.line_segment([tip, p(tip.x, tip.y)], st);
-            line((19.5, 5.5), (19.5, 11.5));
-            line((13.5, 5.5), (19.5, 5.5));
+            let end = start + sweep;
+            let c = end.cos();
+            let s = end.sin();
+            let ex = 12.0 + c * radius;
+            let ey = 12.0 + s * radius;
+            // Clockwise tangent at the end of the arc and the outward normal.
+            let tx = -s;
+            let ty = c;
+            let head_len = 4.2_f32;
+            let head_half = 2.7_f32;
+            painter.add(Shape::convex_polygon(
+                vec![
+                    p(ex + tx * head_len, ey + ty * head_len),
+                    p(ex + c * head_half, ey + s * head_half),
+                    p(ex - c * head_half, ey - s * head_half),
+                ],
+                color,
+                Stroke::NONE,
+            ));
         }
         UiIcon::Home => {
             poly(&[(3.5, 11.5), (12.0, 4.0), (20.5, 11.5)], false, st);

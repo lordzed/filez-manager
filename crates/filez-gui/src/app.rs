@@ -1436,6 +1436,7 @@ impl FilezApp {
                 let cwd = self.tab_at(pane, self.panes[pane].active).cwd.clone();
                 self.thumbs.invalidate_dir(&cwd);
                 self.columns_cache.clear();
+                self.volumes = fs_ops::volumes();
                 self.refresh_all(true);
             }
             Action::RevealPath(path) => {

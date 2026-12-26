@@ -124,49 +124,135 @@ fn fallback_volumes() -> Vec<Volume> {
 #[cfg(target_os = "linux")]
 fn linux_volumes() -> Vec<Volume> {
     let Ok(text) = fs::read_to_string("/proc/mounts") else { return Vec::new() };
-    let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
-    for line in text.lines() {
-        let mut parts = line.split_whitespace();
-        let Some(device) = parts.next() else { continue };
-        let Some(mount) = parts.next() else { continue };
-        let Some(fs_type) = parts.next() else { continue };
-        let mount_point = PathBuf::from(unescape_mount_path(mount));
-        if !mount_point.is_dir() {
+    for mount in linux_drive_mounts(&text) {
+        if !mount.mount_point.is_dir() {
             continue;
         }
-        let pseudo = matches!(
-            fs_type,
-            "proc" | "sysfs" | "devtmpfs" | "devpts" | "cgroup" | "cgroup2" | "pstore"
-                | "securityfs" | "debugfs" | "tracefs" | "mqueue" | "hugetlbfs" | "configfs"
-                | "fusectl" | "bpf" | "autofs" | "rpc_pipefs" | "nsfs" | "efivarfs"
-                | "binfmt_misc" | "fuse.gvfsd-fuse" | "fuse.portal" | "overlay" | "squashfs"
-        );
-        if pseudo || device == "tmpfs" || device == "devtmpfs" || fs_type == "tmpfs" {
-            continue;
-        }
-        let mp = mount_point.to_string_lossy().to_string();
-        if mp.starts_with("/snap/") || mp.starts_with("/var/lib/docker") || mp.starts_with("/var/snap") {
-            continue;
-        }
-        if !seen.insert(mp.clone()) {
-            continue;
-        }
-        let is_root = mp == "/";
-        let name = if is_root {
-            "Filesystem".to_string()
-        } else {
-            mount_point
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| mp.clone())
-        };
-        if let Some(v) = volume_for(mount_point, name, fs_type.to_string()) {
-            out.push(v);
+        let name = mount
+            .mount_point
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| mount.mount_point.to_string_lossy().to_string());
+        if let Some(mut volume) = volume_for(mount.mount_point, name, mount.fs_type) {
+            volume.is_root = false;
+            out.push(volume);
         }
     }
-    out.sort_by_key(|v| (!v.is_root, !v.removable, v.mount_point.clone()));
+    out.sort_by_key(|v| (!v.removable, v.mount_point.clone()));
     out
+}
+
+/// A mount entry parsed from Linux's `/proc/mounts`.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LinuxMount {
+    device: String,
+    mount_point: PathBuf,
+    fs_type: String,
+}
+
+/// Keep only real drives a desktop user would expect under "Volumes":
+/// mounted USB drives and attached HDDs/SSDs, excluding the root filesystem,
+/// system partitions, pseudo filesystems, snapshots, loops and optical drives.
+#[cfg(any(target_os = "linux", test))]
+fn linux_drive_mounts(mounts_text: &str) -> Vec<LinuxMount> {
+    let mut entries = Vec::new();
+    for line in mounts_text.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(device), Some(mount), Some(fs_type)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        entries.push(LinuxMount {
+            device: unescape_mount_path(device),
+            mount_point: PathBuf::from(unescape_mount_path(mount)),
+            fs_type: fs_type.to_string(),
+        });
+    }
+
+    let root_disk = entries
+        .iter()
+        .find(|m| m.mount_point == Path::new("/") && is_physical_drive(&m.device))
+        .map(|m| disk_name_for(&m.device).to_string());
+
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for entry in entries {
+        if !is_physical_drive(&entry.device) {
+            continue;
+        }
+        if is_system_mount(&entry.mount_point) {
+            continue;
+        }
+        if root_disk.as_deref() == Some(disk_name_for(&entry.device)) {
+            continue;
+        }
+        if !seen.insert(entry.mount_point.clone()) {
+            continue;
+        }
+        out.push(entry);
+    }
+    out
+}
+
+/// A real block device that can hold a filesystem, as opposed to loop devices,
+/// RAM disks, network block devices and optical drives.
+#[cfg(any(target_os = "linux", test))]
+fn is_physical_drive(device: &str) -> bool {
+    let Some(name) = device.strip_prefix("/dev/") else { return false };
+    if name.is_empty() || name.contains('/') {
+        // `/dev/mapper/...` and `/dev/disk/...` are valid aliases; nested
+        // entries below `/dev/` are accepted unless they point at a virtual disk.
+        let leaf = device.rsplit('/').next().unwrap_or("");
+        return device.starts_with("/dev/mapper/") && !leaf.is_empty();
+    }
+    const VIRTUAL_PREFIXES: [&str; 6] = ["loop", "ram", "zram", "nbd", "sr", "fd"];
+    !VIRTUAL_PREFIXES.iter().any(|p| name.starts_with(p))
+}
+
+/// The whole-disk name for a partition or block device, so partitions of the
+/// root disk can be hidden together.
+#[cfg(any(target_os = "linux", test))]
+fn disk_name_for(device: &str) -> &str {
+    let name = device.rsplit('/').next().unwrap_or(device);
+    if name.starts_with("dm-") || name.starts_with("md") && !name.contains('p') {
+        return name;
+    }
+    if name.starts_with("nvme") || name.starts_with("mmcblk") || name.starts_with("md") {
+        if let Some(pos) = name.rfind('p') {
+            let digits = &name[pos + 1..];
+            if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
+                return &name[..pos];
+            }
+        }
+        return name;
+    }
+    if name.starts_with("sd") || name.starts_with("hd") || name.starts_with("vd") || name.starts_with("xvd") {
+        let trimmed = name.trim_end_matches(|c: char| c.is_ascii_digit());
+        if !trimmed.is_empty() && trimmed.len() < name.len() {
+            return trimmed;
+        }
+    }
+    name
+}
+
+/// Mount points that belong to the running system rather than an extra drive.
+#[cfg(any(target_os = "linux", test))]
+fn is_system_mount(mount_point: &Path) -> bool {
+    if mount_point == Path::new("/") {
+        return true;
+    }
+    let text = mount_point.to_string_lossy();
+    // Removable-media and manual mount locations are always user volumes.
+    if text.starts_with("/media/") || text.starts_with("/run/media/") || text.starts_with("/mnt/") {
+        return false;
+    }
+    let first = text.trim_start_matches('/').split('/').next().unwrap_or("");
+    matches!(
+        first,
+        "bin" | "boot" | "dev" | "etc" | "home" | "lib" | "lib32" | "lib64" | "lost+found"
+            | "opt" | "proc" | "run" | "sbin" | "snap" | "sys" | "tmp" | "usr" | "var"
+    )
 }
 
 /// `/proc/mounts` escapes spaces and other characters as octal sequences.
@@ -364,6 +450,56 @@ XDG_BAD="/relative"
     fn unescapes_mount_paths() {
         assert_eq!(unescape_mount_path("/media/My\\040Disk"), "/media/My Disk");
         assert_eq!(unescape_mount_path("/mnt/plain"), "/mnt/plain");
+    }
+
+    #[test]
+    fn disk_names_group_partitions_with_their_drive() {
+        assert_eq!(disk_name_for("/dev/sda1"), "sda");
+        assert_eq!(disk_name_for("/dev/sda"), "sda");
+        assert_eq!(disk_name_for("/dev/nvme0n1p2"), "nvme0n1");
+        assert_eq!(disk_name_for("/dev/nvme0n1"), "nvme0n1");
+        assert_eq!(disk_name_for("/dev/mmcblk0p1"), "mmcblk0");
+        assert_eq!(disk_name_for("/dev/vdb2"), "vdb");
+        assert_eq!(disk_name_for("/dev/mapper/vg-data"), "vg-data");
+        assert_eq!(disk_name_for("/dev/dm-0"), "dm-0");
+    }
+
+    #[test]
+    fn linux_volumes_only_list_attached_drives_and_usb() {
+        let mounts = r#"
+sysfs /sys sysfs rw,nosuid 0 0
+proc /proc proc rw 0 0
+/dev/nvme0n1p2 / ext4 rw,relatime 0 0
+/dev/nvme0n1p1 /boot/efi vfat rw,relatime 0 0
+/dev/nvme0n1p3 /home ext4 rw,relatime 0 0
+tmpfs /run tmpfs rw,nosuid 0 0
+/dev/loop0 /snap/core/1 squashfs ro 0 0
+/dev/sdb1 /media/lzzed/USB\040STICK vfat rw,nosuid 0 0
+/dev/sda1 /mnt/Backup ext4 rw,relatime 0 0
+/dev/sdc1 /run/media/lzzed/CARD exfat rw,nosuid 0 0
+/dev/sdd1 /data xfs rw,relatime 0 0
+/dev/sde1 /opt/extra ext4 rw,relatime 0 0
+/dev/sr0 /media/lzzed/DVD iso9660 ro 0 0
+/dev/loop1 /mnt/snap squashfs ro 0 0
+/dev/sdb1 /media/lzzed/USB\040STICK vfat rw,nosuid 0 0
+"#;
+        let points: Vec<String> = linux_drive_mounts(mounts)
+            .into_iter()
+            .map(|m| m.mount_point.to_string_lossy().to_string())
+            .collect();
+        assert_eq!(points, ["/media/lzzed/USB STICK", "/mnt/Backup", "/run/media/lzzed/CARD", "/data"]);
+    }
+
+    #[test]
+    fn linux_volumes_skip_virtual_filesystems_without_a_root_block_device() {
+        let mounts = r#"
+overlay / overlay rw,lowerdir=/a 0 0
+tmpfs /tmp tmpfs rw 0 0
+/dev/sdb1 /media/user/Drive1 exfat rw 0 0
+/dev/sr0 /media/user/CD iso9660 ro 0 0
+"#;
+        let devices: Vec<String> = linux_drive_mounts(mounts).into_iter().map(|m| m.device).collect();
+        assert_eq!(devices, ["/dev/sdb1"]);
     }
 
     #[test]

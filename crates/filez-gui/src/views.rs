@@ -467,6 +467,10 @@ fn show_list(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal: 
         let top = (t as f32 * row_h - row_h * 2.0).max(0.0);
         area = area.vertical_scroll_offset(top);
     }
+    // Register the empty-space background *before* the rows: egui gives the
+    // most recently added widget priority for pointer input, so adding this
+    // after the rows would swallow every click on a file.
+    let bg = ui.interact(ui.max_rect(), ui.id().with(("list-bg", tab_id)), Sense::click());
     area.show_rows(ui, row_h, n, |ui, range| {
         let width = ui.available_width();
         for idx in range {
@@ -475,7 +479,6 @@ fn show_list(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal: 
         }
     });
     // Empty space below the rows still answers right-clicks.
-    let bg = ui.interact(ui.max_rect(), ui.id().with(("list-bg", tab_id)), Sense::click());
     if bg.secondary_clicked() {
         app.active_pane = pane;
     }
@@ -552,6 +555,8 @@ fn show_icons(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal:
         area = area.vertical_scroll_offset((row as f32 * tile_h - tile_h * 0.6).max(0.0));
     }
     let folder = folder_color(pal);
+    // Register empty-space handling before the tiles so tile clicks are on top.
+    let bg = ui.interact(ui.max_rect(), ui.id().with(("icons-bg", tab_id)), Sense::click());
     area.show_rows(ui, tile_h, rows, |ui, range| {
         let row_w = ui.available_width().max(1.0);
         let cell_w = row_w / cols as f32;
@@ -570,7 +575,6 @@ fn show_icons(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal:
             }
         }
     });
-    let bg = ui.interact(ui.max_rect(), ui.id().with(("icons-bg", tab_id)), Sense::click());
     if bg.secondary_clicked() {
         app.active_pane = pane;
     }
