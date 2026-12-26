@@ -172,6 +172,9 @@ pub struct Prefs {
     pub icon_size: u32,
     pub font_scale: f32,
     pub favorites: Vec<PathBuf>,
+    /// macOS-style color tags keyed by cleaned file or folder path.
+    #[serde(default)]
+    pub color_tags: HashMap<String, String>,
     pub saved_searches: Vec<SavedSearch>,
     pub folder_views: HashMap<String, FolderView>,
     pub frecency: Frecency,
@@ -198,6 +201,7 @@ impl Default for Prefs {
             icon_size: 92,
             font_scale: 1.0,
             favorites: Vec::new(),
+            color_tags: HashMap::new(),
             saved_searches: Vec::new(),
             folder_views: HashMap::new(),
             frecency: Frecency::default(),
@@ -287,6 +291,21 @@ impl Prefs {
         if !self.favorites.iter().any(|p| p == &path) {
             self.favorites.push(path);
         }
+    }
+
+    pub fn set_color_tag(&mut self, path: &Path, color: &str) {
+        const ALLOWED: [&str; 7] = ["none", "red", "orange", "yellow", "green", "blue", "purple"];
+        let key = crate::util::clean_path(path).to_string_lossy().to_string();
+        if !ALLOWED.contains(&color) || color == "none" {
+            self.color_tags.remove(&key);
+        } else {
+            self.color_tags.insert(key, color.to_string());
+        }
+    }
+
+    pub fn color_tag(&self, path: &Path) -> Option<&str> {
+        let key = crate::util::clean_path(path).to_string_lossy().to_string();
+        self.color_tags.get(&key).map(String::as_str)
     }
 
     pub fn remove_favorite(&mut self, path: &Path) {
@@ -407,6 +426,7 @@ mod tests {
         prefs.default_sort = SortSpec::new(SortKey::Size).with_desc(true);
         prefs.hidden_files = true;
         prefs.favorites.push(PathBuf::from("/tmp/a"));
+        prefs.set_color_tag(Path::new("/tmp/tagged"), "blue");
         prefs.set_folder_view(Path::new("/tmp/custom"), FolderView {
             view: Some(ViewMode::Gallery),
             sort: Some(SortSpec::new(SortKey::Modified)),
@@ -422,6 +442,7 @@ mod tests {
         assert_eq!(loaded.default_sort, SortSpec::new(SortKey::Size).with_desc(true));
         assert!(loaded.hidden_files);
         assert_eq!(loaded.favorites, vec![PathBuf::from("/tmp/a")]);
+        assert_eq!(loaded.color_tag(Path::new("/tmp/tagged")), Some("blue"));
         assert_eq!(loaded.saved_searches.len(), 1);
         assert_eq!(loaded.saved_searches[0].query, "kind:pdf invoice");
 

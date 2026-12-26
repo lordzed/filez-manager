@@ -211,6 +211,16 @@ fn entry_menu(ui: &mut Ui, app: &mut FilezApp, pane: usize, entry: &FileEntry, s
     let _ = menu_item(ui, app, "Copy Path", Action::CopyPath.in_pane(pane));
     let _ = menu_item(ui, app, "Copy Name", Action::CopyName.in_pane(pane));
     ui.separator();
+    ui.menu_button("Color Tag", |ui| {
+        for (color, label) in [("none", "Clear Tag"), ("red", "Red"), ("orange", "Orange"), ("yellow", "Yellow"), ("green", "Green"), ("blue", "Blue"), ("purple", "Purple")] {
+            if ui.button(label).clicked() {
+                app.prefs.set_color_tag(&entry.path, color);
+                app.save_prefs();
+                ui.close_menu();
+            }
+        }
+    });
+    ui.separator();
     if sel_count > 1 {
         let _ = menu_item(ui, app, "Batch Rename…", Action::BatchRename.in_pane(pane));
     } else {

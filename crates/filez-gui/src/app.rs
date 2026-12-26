@@ -2020,7 +2020,13 @@ impl FilezApp {
     // Background polling
     // -----------------------------------------------------------------------
 
-    fn poll_background(&mut self, _ctx: &Context, now: f64) {
+    fn poll_background(&mut self, ctx: &Context, now: f64) {
+        // Convert completed thumbnail decodes into egui textures every frame.
+        // Without this poll, raster image previews remain in the loading state.
+        if self.thumbs.poll(ctx) {
+            ctx.request_repaint();
+        }
+
         // 1. Folder sizes.
         let mut sizes_changed = false;
         while let Ok((path, opt)) = self.size_rx.try_recv() {

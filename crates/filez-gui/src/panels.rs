@@ -664,6 +664,18 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                         }
                         let resp = side_item(ui, &pal, place_icon(place.icon), &place.label, cwd == place.path, None)
                             .on_hover_text(place.path.to_string_lossy().to_string());
+                        if let Some(tag) = app.prefs.color_tag(&place.path) {
+                            let dot = match tag {
+                                "red" => egui::Color32::from_rgb(220, 80, 70),
+                                "orange" => egui::Color32::from_rgb(235, 145, 55),
+                                "yellow" => egui::Color32::from_rgb(235, 205, 70),
+                                "green" => egui::Color32::from_rgb(80, 185, 110),
+                                "blue" => egui::Color32::from_rgb(75, 145, 220),
+                                "purple" => egui::Color32::from_rgb(170, 105, 215),
+                                _ => egui::Color32::TRANSPARENT,
+                            };
+                            ui.painter().circle_filled(egui::pos2(resp.rect.right() - 12.0, resp.rect.center().y), 4.0, dot);
+                        }
                         if resp.clicked() {
                             app.act(Action::GoTo(place.path.clone()));
                         }
