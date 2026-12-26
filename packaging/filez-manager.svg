@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="FileZ Manager">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b2948"/>
+      <stop offset="1" stop-color="#0a1020"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".22"/>
+      <stop offset=".55" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#sheen)"/>
+  <rect x="9" y="9" width="238" height="238" rx="53" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="2"/>
+
+  <!-- Lowest stratum: sand -->
+  <polygon points="52,154 128,192 204,154 204,175 128,213 52,175" fill="#a8752b"/>
+  <polygon points="128,192 204,154 204,175 128,213" fill="#c58e3f"/>
+  <polygon points="128,116 204,154 128,192 52,154" fill="#efbd70"/>
+
+  <!-- Middle stratum: teal -->
+  <polygon points="52,126 128,164 204,126 204,149 128,187 52,149" fill="#1c7b72"/>
+  <polygon points="128,164 204,126 204,149 128,187" fill="#289c90"/>
+  <polygon points="128,88 204,126 128,164 52,126" fill="#57cdb9"/>
+
+  <!-- Top stratum: sky -->
+  <polygon points="52,98 128,136 204,98 204,123 128,161 52,123" fill="#3760bd"/>
+  <polygon points="128,136 204,98 204,123 128,161" fill="#4c7cdc"/>
+  <polygon points="128,60 204,98 128,136 52,98" fill="#84adff"/>
+
+  <!-- Highlight on the top face -->
+  <path d="M76 98 L128 72 L180 98" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="128" cy="98" r="8" fill="#ffffff" fill-opacity=".92"/>
+</svg>

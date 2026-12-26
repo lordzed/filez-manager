@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=FileZ Manager
+GenericName=File Manager
+Comment=A fast, keyboard-first file manager
+Exec=filez-manager %f
+Icon=filez-manager
+Terminal=false
+Categories=System;FileTools;FileManager;Utility;
+MimeType=inode/directory;
+StartupNotify=true
+StartupWMClass=filez-manager
+Keywords=files;folder;manager;explorer;search;filez-manager;

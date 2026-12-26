@@ -1,0 +1,24 @@
+[package]
+name = "filez-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native egui/eframe desktop UI for FileZ Manager"
+
+[dependencies]
+filez-core = { path = "../filez-core" }
+eframe.workspace = true
+egui.workspace = true
+walkdir.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+crossbeam-channel.workspace = true
+chrono.workspace = true
+notify.workspace = true
+pulldown-cmark.workspace = true
+open.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

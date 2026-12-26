@@ -1,0 +1,1242 @@
+//! Chrome around the file views: tab strip, toolbar, search bar, sidebar,
+//! inspector and status bar.
+
+use eframe::egui::{
+    self, Align, Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Key, Label, Layout, Margin, Rect, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
+};
+use std::path::{Component, Path, PathBuf};
+
+use filez_core::fs_ops;
+use filez_core::model::{self, FileEntry};
+use filez_core::prefs::ViewMode;
+use filez_core::search::IndexState;
+use filez_core::theme::ThemePalette;
+use filez_core::util;
+
+use crate::app::FilezApp;
+use crate::icons::{self, UiIcon};
+use crate::preview_ui;
+use crate::state::Action;
+use crate::theme_map::{alpha, col, mix};
+use crate::util as ui_util;
+use crate::views;
+
+pub const SEARCH_ID: &str = "filez-search-field";
+pub const LOCATION_ID: &str = "filez-location-field";
+
+// ---------------------------------------------------------------------------
+// Top bar
+// ---------------------------------------------------------------------------
+
+pub fn top_bar(ctx: &Context, app: &mut FilezApp) {
+    let pal = app.palette.clone();
+    egui::TopBottomPanel::top("filez-top")
+        .frame(
+            Frame::new()
+                .fill(col(pal.chrome))
+                .stroke(Stroke::new(1.0, col(pal.border)))
+                .inner_margin(Margin { left: 10, right: 10, top: 6, bottom: 6 }),
+        )
+        .show(ctx, |ui| {
+            tab_strip(ui, app, &pal);
+            ui.add_space(5.0);
+            toolbar_row(ui, app, &pal);
+            ui.add_space(5.0);
+            search_row(ui, app, &pal);
+            search_info_strip(ui, app, &pal);
+        });
+}
+
+fn tab_strip(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
+    let pane_idx = app.active_pane;
+    let tabs: Vec<(u64, String, bool)> = app.panes[pane_idx]
+        .tabs
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.id, t.title(), i == app.panes[pane_idx].active))
+        .collect();
+    let multi = tabs.len() > 1;
+    let mut closed: Option<usize> = None;
+    let mut activate: Option<usize> = None;
+    ScrollArea::horizontal()
+        .id_salt("filez-tabstrip")
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (i, (_id, title, active)) in tabs.iter().enumerate() {
+                    let text_w = (title.chars().count() as f32 * 6.9).min(190.0);
+                    let w = text_w + if multi { 44.0 } else { 26.0 };
+                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 27.0), Sense::click());
+                    let p = ui.painter();
+                    let fill = if *active { col(pal.content) } else if resp.hovered() { col(pal.hover) } else { Color32::TRANSPARENT };
+                    p.rect_filled(rect, CornerRadius::same(7), fill);
+                    if *active {
+                        p.rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0, col(pal.border)), egui::StrokeKind::Inside);
+                    }
+                    let fg = if *active { col(pal.text) } else { col(pal.text_secondary) };
+                    let ir = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), egui::vec2(13.0, 13.0));
+                    icons::ui_icon(p, ir, UiIcon::Folder, if *active { col(pal.accent) } else { col(pal.text_tertiary) });
+                    let label = ui_util::fit_px(title, text_w, 6.9);
+                    p.text(egui::pos2(rect.left() + 26.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(12.4), fg);
+                    if multi {
+                        let close_rect = Rect::from_center_size(egui::pos2(rect.right() - 13.0, rect.center().y), egui::vec2(16.0, 16.0));
+                        let close_resp = ui.interact(close_rect, ui.id().with(("tab-close", i)), Sense::click());
+                        let c_fg = if close_resp.hovered() { col(pal.text) } else { col(pal.text_tertiary) };
+                        if close_resp.hovered() {
+                            p.rect_filled(close_rect, CornerRadius::same(4), alpha(col(pal.text), 22));
+                        }
+                        icons::ui_icon(p, close_rect.shrink(3.0), UiIcon::Close, c_fg);
+                        if close_resp.clicked() {
+                            closed = Some(i);
+                        }
+                    }
+                    if resp.clicked() {
+                        activate = Some(i);
+                    }
+                    if resp.middle_clicked() && multi {
+                        closed = Some(i);
+                    }
+                    if resp.double_clicked() {
+                        let _ = resp;
+                    }
+                    resp.on_hover_text(title);
+                }
+                if icons::icon_button(ui, UiIcon::Plus, col(pal.text_secondary), false, col(pal.hover), col(pal.selection), col(pal.selected_text), "New tab (Ctrl+T)").clicked() {
+                    app.act(Action::NewTab);
+                }
+            });
+        });
+    if let Some(i) = closed {
+        app.close_tab(pane_idx, i);
+    } else if let Some(i) = activate {
+        app.set_active_tab(pane_idx, i);
+    }
+}
+
+fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
+    let pane_idx = app.active_pane;
+    let cwd = app.active_tab().cwd.clone();
+    let hover = col(pal.hover);
+    let active_fill = col(pal.selection);
+    let active_fg = col(pal.selected_text);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        if icons::icon_button(ui, UiIcon::Back, col(pal.text_secondary), false, hover, active_fill, active_fg, "Back (Alt+Left)").clicked() {
+            app.act(Action::Back);
+        }
+        if icons::icon_button(ui, UiIcon::Forward, col(pal.text_secondary), false, hover, active_fill, active_fg, "Forward (Alt+Right)").clicked() {
+            app.act(Action::Forward);
+        }
+        if icons::icon_button(ui, UiIcon::Up, col(pal.text_secondary), false, hover, active_fill, active_fg, "Enclosing Folder (Alt+Up)").clicked() {
+            app.act(Action::Up);
+        }
+        if icons::icon_button(ui, UiIcon::Refresh, col(pal.text_secondary), false, hover, active_fill, active_fg, "Refresh (F5)").clicked() {
+            app.act(Action::Refresh);
+        }
+        ui.add_space(3.0);
+
+        let loc_w = (ui.available_width() - 420.0).max(140.0);
+        if app.location_edit.is_some() {
+            location_edit(ui, app, pal, loc_w);
+        } else {
+            location_bar(ui, app, pal, loc_w, &cwd);
+        }
+        ui.add_space(4.0);
+
+        let rv = app.prefs.resolved_view(&cwd);
+        let show_view = if app.active_tab().search.is_some() { app.prefs.view } else { rv.view };
+        let modes: [(ViewMode, UiIcon); 5] = [
+            (ViewMode::Icons, UiIcon::Grid),
+            (ViewMode::List, UiIcon::List),
+            (ViewMode::Columns, UiIcon::Columns),
+            (ViewMode::Gallery, UiIcon::Gallery),
+            (ViewMode::DiskUsage, UiIcon::Disk),
+        ];
+        for (mode, icon) in modes {
+            let tip = format!("{} ({})", mode.label(), mode.shortcut());
+            if icons::icon_button(ui, icon, col(pal.text_secondary), show_view == mode, hover, active_fill, active_fg, &tip).clicked() {
+                app.act(Action::View(mode));
+            }
+        }
+        ui.add_space(2.0);
+        ui.menu_button(RichText::new("Sort").size(12.0).color(col(pal.text_secondary)), |ui| {
+            for (key, label) in [
+                (filez_core::model::SortKey::Name, "Name"),
+                (filez_core::model::SortKey::Size, "Size"),
+                (filez_core::model::SortKey::Kind, "Kind"),
+                (filez_core::model::SortKey::Modified, "Date Modified"),
+                (filez_core::model::SortKey::Extension, "Extension"),
+            ] {
+                let current = rv.sort.key == key;
+                let text = if current {
+                    format!("{} · {}", if rv.sort.descending { "Descending" } else { "Ascending" }, label)
+                } else {
+                    format!("   {label}")
+                };
+                if ui.button(text).clicked() {
+                    app.act(Action::SortBy(key));
+                    ui.close_menu();
+                }
+            }
+            ui.separator();
+            if ui.button("Reverse Sort Order").clicked() {
+                app.act(Action::ToggleSortDir);
+                ui.close_menu();
+            }
+            let _ = ui.button("Folders First (global preference)").clicked();
+        });
+        if icons::icon_button(ui, UiIcon::Plus, col(pal.text_secondary), false, hover, active_fill, active_fg, "New Folder (Ctrl+Shift+N)").clicked() {
+            app.act(Action::NewFolder);
+        }
+        if icons::icon_button(ui, UiIcon::Dual, col(pal.text_secondary), app.dual, hover, active_fill, active_fg, "Dual Pane (Ctrl+\\)").clicked() {
+            app.act(Action::ToggleDual);
+        }
+        if icons::icon_button(ui, UiIcon::Sidebar, col(pal.text_secondary), app.sidebar_open, hover, active_fill, active_fg, "Toggle Sidebar").clicked() {
+            app.act(Action::ToggleSidebar);
+        }
+        if icons::icon_button(ui, UiIcon::Inspector, col(pal.text_secondary), app.inspector_open, hover, active_fill, active_fg, "Toggle Inspector (Ctrl+I)").clicked() {
+            app.act(Action::ToggleInspector);
+        }
+        let _ = pane_idx;
+    });
+}
+
+fn location_edit(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32) {
+    let Some(mut text) = app.location_edit.take() else { return };
+    let mut commit = false;
+    let mut cancel = false;
+    let resp = Frame::new()
+        .fill(col(pal.content))
+        .stroke(Stroke::new(1.0, col(pal.accent)))
+        .corner_radius(CornerRadius::same(7))
+        .inner_margin(Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.set_width(width - 18.0);
+            let resp = ui.add(
+                TextEdit::singleline(&mut text)
+                    .id(Id::new(LOCATION_ID))
+                    .font(FontId::monospace(12.5))
+                    .text_color(col(pal.text))
+                    .frame(false)
+                    .desired_width(f32::INFINITY)
+                    .margin(Margin::symmetric(2, 2)),
+            );
+            resp
+        })
+        .inner;
+    if app.location_focus {
+        resp.request_focus();
+        app.location_focus = false;
+    }
+    if resp.lost_focus() {
+        let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+        if esc {
+            cancel = true;
+        } else if enter {
+            commit = true;
+        } else {
+            // Clicked elsewhere: keep the entered text as a committed navigation if it looks like a path.
+            cancel = true;
+        }
+    }
+    if ui.input(|i| i.key_pressed(Key::Escape)) && resp.has_focus() {
+        cancel = true;
+    }
+    if cancel {
+        app.location_focus = false;
+        return;
+    }
+    if commit {
+        let raw = text.trim().to_string();
+        app.location_focus = false;
+        if raw.is_empty() {
+            return;
+        }
+        let expanded = util::clean_path(&util::expand_tilde(&raw));
+        if expanded.is_dir() {
+            let pane = app.active_pane;
+            app.navigate(pane, &expanded, true);
+        } else if expanded.is_file() {
+            let parent = expanded.parent().map(Path::to_path_buf).unwrap_or_else(|| expanded.clone());
+            let pane = app.active_pane;
+            app.navigate(pane, &parent, true);
+            app.replace_selection_with(&expanded);
+        } else {
+            app.push_toast(format!("Path not found: {raw}"), crate::state::ToastKind::Error);
+            app.location_edit = Some(text);
+            app.location_focus = true;
+        }
+        return;
+    }
+    app.location_edit = Some(text);
+}
+
+fn location_bar(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32, cwd: &Path) {
+    // Build cumulative crumb targets.
+    let mut crumbs: Vec<(String, PathBuf)> = Vec::new();
+    let mut acc = PathBuf::new();
+    for comp in cwd.components() {
+        match comp {
+            Component::Prefix(p) => {
+                acc.push(p.as_os_str());
+            }
+            Component::RootDir => {
+                acc.push(Component::RootDir.as_os_str());
+                let label = if cfg!(windows) { "\\" } else { "/" }.to_string();
+                crumbs.push((label, acc.clone()));
+            }
+            Component::Normal(name) => {
+                acc.push(name);
+                crumbs.push((name.to_string_lossy().to_string(), acc.clone()));
+            }
+            Component::CurDir | Component::ParentDir => {
+                acc.push(comp.as_os_str());
+            }
+        }
+    }
+    // Keep the bar readable: collapse the middle when there are many crumbs.
+    let total_chars: usize = crumbs.iter().map(|(n, _)| n.chars().count() + 3).sum();
+    let budget = ((width - 62.0) / 7.0).max(12.0) as usize;
+    let show: Vec<(usize, bool)> = if total_chars <= budget || crumbs.len() <= 3 {
+        (0..crumbs.len()).map(|i| (i, true)).collect()
+    } else {
+        let mut v = Vec::new();
+        v.push((0, true));
+        let tail = 2.min(crumbs.len().saturating_sub(2));
+        let first_tail = crumbs.len().saturating_sub(tail);
+        let mut i = first_tail;
+        while i < crumbs.len() {
+            v.push((i, true));
+            i += 1;
+        }
+        v
+    };
+    let mut goto: Option<PathBuf> = None;
+    let mut edit = false;
+    Frame::new()
+        .fill(col(pal.content))
+        .stroke(Stroke::new(1.0, col(pal.border)))
+        .corner_radius(CornerRadius::same(7))
+        .inner_margin(Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.set_width(width - 18.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let edit_resp = ui.add(egui::Button::new(RichText::new("✎").size(12.0).color(col(pal.text_tertiary))).frame(false));
+                if edit_resp.on_hover_text("Edit location (Ctrl+L)").clicked() {
+                    edit = true;
+                }
+                let avail = ui.available_width();
+                ScrollArea::horizontal()
+                    .id_salt("filez-crumbs")
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .max_width(avail)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 1.0;
+                            let mut last_shown = 0usize;
+                            for (idx, (name, path)) in show.iter().map(|(i, _)| (*i, &crumbs[*i])) {
+                                if idx > last_shown + 1 || (idx == last_shown + 1 && false) {
+                                    ui.label(RichText::new("…").size(12.0).color(col(pal.text_tertiary)));
+                                } else if idx > 0 && idx != 1 && !(idx == last_shown + 1 && last_shown == 0) {
+                                    // separator handled below
+                                }
+                                if idx > last_shown && idx > 0 && idx == 1 && last_shown == 0 && crumbs.len() > 1 && show.len() > 1 {
+                                    // "/" root already acts as separator
+                                }
+                                let is_last = idx + 1 == crumbs.len();
+                                let text_color = if is_last { col(pal.text) } else { col(pal.text_secondary) };
+                                let resp = ui.add(
+                                    egui::Button::new(RichText::new(name).size(12.5).color(text_color).strong() )
+                                        .frame(false),
+                                );
+                                if resp.on_hover_text(path.to_string_lossy().to_string()).clicked() {
+                                    goto = Some(path.clone());
+                                }
+                                if idx + 1 < crumbs.len() && show.iter().any(|(j, _)| *j == idx + 1) {
+                                    ui.label(RichText::new("›").size(12.0).color(col(pal.text_tertiary)));
+                                }
+                                last_shown = idx;
+                            }
+                        });
+                    });
+            });
+        });
+    if edit {
+        app.location_edit = Some(cwd.to_string_lossy().to_string());
+        app.location_focus = true;
+    }
+    if let Some(path) = goto {
+        let pane = app.active_pane;
+        app.navigate(pane, &path, true);
+    }
+}
+
+fn search_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
+    let search_id = Id::new(SEARCH_ID);
+    let focused = ui.memory(|m| m.has_focus(search_id));
+    let avail = ui.available_width();
+    let field_w = (avail - 352.0).max(150.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let stroke_col = if focused { col(pal.accent) } else { col(pal.border) };
+        Frame::new()
+            .fill(col(pal.content))
+            .stroke(Stroke::new(1.0, stroke_col))
+            .corner_radius(CornerRadius::same(7))
+            .inner_margin(Margin::symmetric(8, 3))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let (ir, _) = ui.allocate_exact_size(egui::vec2(15.0, 15.0), Sense::hover());
+                    icons::ui_icon(ui.painter(), ir, UiIcon::Search, if focused { col(pal.accent) } else { col(pal.text_tertiary) });
+                    let resp = ui.add(
+                        TextEdit::singleline(&mut app.search_input)
+                            .id(search_id)
+                            .hint_text(RichText::new("Search — name, kind:image, size:>10mb, modified:this week, content:budget").size(12.5))
+                            .font(FontId::proportional(13.0))
+                            .text_color(col(pal.text))
+                            .frame(false)
+                            .desired_width(field_w)
+                            .margin(Margin::symmetric(2, 3)),
+                    );
+                    if app.search_focus {
+                        resp.request_focus();
+                        app.search_focus = false;
+                    }
+                    if resp.changed() {
+                        let now = app.now();
+                        app.search_dirty_at = Some(now + 0.35);
+                    }
+                    let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    let escape = resp.has_focus() && ui.input(|i| i.key_pressed(Key::Escape));
+                    if enter {
+                        app.search_dirty_at = None;
+                        let raw = app.search_input.clone();
+                        app.submit_search(&raw);
+                        resp.request_focus();
+                    } else if escape {
+                        if app.search_input.is_empty() {
+                            resp.surrender_focus();
+                            app.search_focus = false;
+                        } else {
+                            app.search_input.clear();
+                            app.search_dirty_at = None;
+                            app.submit_search("");
+                            resp.surrender_focus();
+                        }
+                    }
+                    if !app.search_input.is_empty() {
+                        if icons::icon_button(ui, UiIcon::Close, col(pal.text_secondary), false, col(pal.hover), col(pal.selection), col(pal.selected_text), "Clear search").clicked() {
+                            app.search_input.clear();
+                            app.search_dirty_at = None;
+                            app.submit_search("");
+                            app.search_focus = true;
+                        }
+                    }
+                });
+            });
+
+        let has_search = app.active_tab().search.is_some();
+        let scope_here = app.active_tab().search.as_ref().map(|s| s.scope_here).unwrap_or(false);
+        let scope_label = if scope_here { "This folder" } else { "Everywhere" };
+        ui.add_enabled_ui(has_search, |ui| {
+            let text = format!("Scope: {scope_label}");
+            if ui.add(egui::Button::new(RichText::new(text).size(11.5).color(col(pal.text_secondary))).fill(col(pal.chrome)).stroke(Stroke::new(1.0, col(pal.border))).corner_radius(7)).on_hover_text("Search only this folder or every indexed folder").clicked() {
+                app.act(Action::ToggleSearchScope);
+            }
+        });
+
+        // Saved searches menu.
+        let saved = app.prefs.saved_searches.clone();
+        ui.menu_button(RichText::new("Saved").size(12.0).color(col(pal.text_secondary)), |ui| {
+            if saved.is_empty() {
+                ui.label(RichText::new("No saved searches yet").size(12.0).color(col(pal.text_tertiary)));
+            }
+            for s in &saved {
+                ui.horizontal(|ui| {
+                    if ui.button(&s.name).on_hover_text(&s.query).clicked() {
+                        app.act(Action::ApplySavedSearch(s.name.clone()));
+                        ui.close_menu();
+                    }
+                    if ui.small_button("Remove").clicked() {
+                        app.act(Action::DeleteSavedSearch(s.name.clone()));
+                    }
+                });
+            }
+            ui.separator();
+            if ui.button("Save Current Search…").clicked() {
+                app.act(Action::SaveCurrentSearch);
+                ui.close_menu();
+            }
+        });
+
+        // Index status menu.
+        let st = app.index.status();
+        let doc_count = app.index.doc_count();
+        let label = match st.state {
+            IndexState::Loading => "Index: not built".to_string(),
+            IndexState::Scanning => format!("Indexing… {}", util::human_count(st.scanned)),
+            IndexState::Ready => format!("Index: {}", util::human_count(doc_count)),
+            IndexState::Error => "Index: error".to_string(),
+        };
+        ui.menu_button(RichText::new(label).size(12.0).color(col(pal.text_secondary)), |ui| {
+            match st.state {
+                IndexState::Error => {
+                    if let Some(err) = &st.error {
+                        ui.label(RichText::new(err).size(11.5).color(Color32::from_rgb(220, 90, 80)));
+                    }
+                }
+                IndexState::Ready => {
+                    ui.label(RichText::new(format!("{} indexed items", util::human_count(doc_count))).size(12.0));
+                    if let Some(built) = st.last_built {
+                        ui.label(RichText::new(format!("Built {}", util::format_modified(Some(util::from_unix_secs(built))))).size(11.5).color(col(pal.text_tertiary)));
+                    }
+                    let roots: Vec<String> = st.roots.iter().map(|r| util::abbreviate_home(r)).collect();
+                    if !roots.is_empty() {
+                        ui.label(RichText::new(format!("Roots: {}", roots.join(", "))).size(11.5).color(col(pal.text_tertiary)));
+                    }
+                }
+                IndexState::Scanning => {
+                    ui.label(RichText::new(format!("Scanning… {} items so far", util::human_count(st.scanned))).size(12.0));
+                }
+                IndexState::Loading => {
+                    ui.label(RichText::new("Search the index in the background so plain-English and content searches work.").size(12.0));
+                }
+            }
+            ui.separator();
+            if ui.button("Rebuild Search Index").clicked() {
+                app.act(Action::RebuildIndex);
+                ui.close_menu();
+            }
+            if ui.add_enabled(st.state == IndexState::Scanning, egui::Button::new("Stop Index Scan")).clicked() {
+                app.act(Action::CancelIndexScan);
+                ui.close_menu();
+            }
+            if ui.button("Find Duplicate Files…").clicked() {
+                app.act(Action::FindDuplicates);
+                ui.close_menu();
+            }
+        });
+        if st.state == IndexState::Scanning {
+            ui.spinner();
+        }
+    });
+}
+
+fn search_info_strip(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
+    let info = app.active_tab().search.as_ref().map(|s| {
+        (
+            s.raw.clone(),
+            s.scope_here,
+            s.query.errors.clone(),
+            s.query.interpretation.clone(),
+            s.query.describe(),
+            s.last_docs,
+            s.total_size,
+            s.query.is_empty(),
+        )
+    });
+    let Some((raw, scope_here, errors, interpretation, describe, count, total_size, empty)) = info else { return };
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(RichText::new("SEARCH").size(10.0).strong().color(col(pal.text_tertiary)));
+        if raw.trim().is_empty() || empty {
+            ui.label(RichText::new("Type a query and press Enter. Plain English works: “big pdfs from last week”, “content:budget”.").size(11.5).color(col(pal.text_secondary)));
+            return;
+        }
+        if !errors.is_empty() {
+            for err in &errors {
+                ui_util::chip(ui, err, Color32::WHITE, Color32::from_rgb(190, 70, 60));
+            }
+        } else {
+            let text = if interpretation.trim().is_empty() { describe } else { format!("“{interpretation}”") };
+            ui_util::chip(ui, &text, col(pal.accent), alpha(col(pal.accent), 26)).on_hover_text("How your query was interpreted");
+        }
+        ui_util::soft_chip(ui, if scope_here { "in this folder" } else { "all indexed folders" }, pal);
+        ui.label(
+            RichText::new(format!(
+                "{} result{} · {}",
+                util::human_count(count),
+                if count == 1 { "" } else { "s" },
+                util::human_size(total_size)
+            ))
+            .size(11.5)
+            .color(col(pal.text_secondary)),
+        );
+        if app.index.is_scanning() {
+            ui.label(RichText::new("· index still building, results may grow").size(11.0).color(col(pal.text_tertiary)));
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar
+// ---------------------------------------------------------------------------
+
+fn side_item(ui: &mut Ui, pal: &ThemePalette, icon: UiIcon, label: &str, active: bool, trailing: Option<&str>) -> egui::Response {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 25.0), Sense::click());
+    let p = ui.painter();
+    if active {
+        p.rect_filled(rect, CornerRadius::same(6), col(pal.selection));
+    } else if resp.hovered() {
+        p.rect_filled(rect, CornerRadius::same(6), alpha(col(pal.text), 14));
+    }
+    let fg = if active { col(pal.selected_text) } else { col(pal.text) };
+    let ir = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), egui::vec2(14.0, 14.0));
+    icons::ui_icon(p, ir, icon, if active { fg } else { col(pal.text_secondary) });
+    let trail_w = trailing.map(|t| t.chars().count() as f32 * 6.2 + 10.0).unwrap_or(0.0);
+    let text = ui_util::fit_px(label, w - 32.0 - trail_w, 6.9);
+    p.text(egui::pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER, text, FontId::proportional(12.8), fg);
+    if let Some(t) = trailing {
+        p.text(egui::pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, t, FontId::proportional(10.5), if active { fg } else { col(pal.text_tertiary) });
+    }
+    resp
+}
+
+fn place_icon(id: &str) -> UiIcon {
+    match id {
+        "home" => UiIcon::Home,
+        "desktop" => UiIcon::Grid,
+        "documents" => UiIcon::List,
+        "downloads" => UiIcon::ChevronDown,
+        "music" => UiIcon::Play,
+        "pictures" => UiIcon::Gallery,
+        "videos" => UiIcon::Play,
+        _ => UiIcon::Folder,
+    }
+}
+
+pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
+    let pal = app.palette.clone();
+    egui::SidePanel::left("filez-sidebar")
+        .resizable(true)
+        .default_width(212.0)
+        .width_range(170.0..=330.0)
+        .frame(
+            Frame::new()
+                .fill(col(pal.sidebar))
+                .stroke(Stroke::new(1.0, col(pal.border)))
+                .inner_margin(Margin::symmetric(8, 8)),
+        )
+        .show(ctx, |ui| {
+            ScrollArea::vertical().id_salt("filez-sidebar-scroll").auto_shrink([false, false]).show(ui, |ui| {
+                let cwd = app.active_tab().cwd.clone();
+                let active_pane = app.active_pane;
+
+                // Favorites
+                let favorites = app.prefs.favorites.clone();
+                if !favorites.is_empty() {
+                    ui_util::section_title(ui, "Favorites", &pal);
+                    for fav in favorites {
+                        let label = fav.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| util::display_path(&fav));
+                        let resp = side_item(ui, &pal, UiIcon::Star, &label, cwd == fav, None);
+                        let resp = resp.on_hover_text(fav.to_string_lossy().to_string());
+                        if resp.clicked() {
+                            app.act(Action::GoTo(fav.clone()));
+                        }
+                        resp.context_menu(|ui| {
+                            if ui.button("Open").clicked() {
+                                app.act(Action::GoTo(fav.clone()));
+                                ui.close_menu();
+                            }
+                            if ui.button("Remove from Favorites").clicked() {
+                                app.act(Action::ToggleFavorite.in_pane(active_pane));
+                                app.pending_actions.push_back(Action::ToggleFavorite);
+                                ui.close_menu();
+                            }
+                        });
+                    }
+                    ui.add_space(6.0);
+                }
+
+                // Places
+                let places = app.places.clone();
+                if !places.is_empty() {
+                    ui_util::section_title(ui, "Places", &pal);
+                    for place in places {
+                        if !place.path.is_dir() {
+                            continue;
+                        }
+                        let resp = side_item(ui, &pal, place_icon(place.icon), &place.label, cwd == place.path, None)
+                            .on_hover_text(place.path.to_string_lossy().to_string());
+                        if resp.clicked() {
+                            app.act(Action::GoTo(place.path.clone()));
+                        }
+                        resp.context_menu(|ui| {
+                            if ui.button("Open").clicked() {
+                                app.act(Action::GoTo(place.path.clone()));
+                                ui.close_menu();
+                            }
+                            if ui.button("Copy Path").clicked() {
+                                ui.ctx().copy_text(place.path.to_string_lossy().to_string());
+                                ui.close_menu();
+                            }
+                        });
+                    }
+                    // Trash shortcut.
+                    let trash_icon = UiIcon::Trash;
+                    if side_item(ui, &pal, trash_icon, "Trash", false, None).on_hover_text("Open the trash manager").clicked() {
+                        app.act(Action::OpenTrash);
+                    }
+                    ui.add_space(6.0);
+                }
+
+                // Volumes
+                let volumes = app.volumes.clone();
+                if !volumes.is_empty() {
+                    ui_util::section_title(ui, "Volumes", &pal);
+                    for vol in &volumes {
+                        let label = if vol.name.is_empty() { util::abbreviate_home(&vol.mount_point) } else { vol.name.clone() };
+                        let resp = side_item(ui, &pal, UiIcon::Disk, &label, cwd == vol.mount_point, None)
+                            .on_hover_text(format!("{}\n{} free of {}", vol.mount_point.to_string_lossy(), util::human_size(vol.available), util::human_size(vol.total)));
+                        if resp.clicked() {
+                            app.act(Action::GoTo(vol.mount_point.clone()));
+                        }
+                        if vol.total > 0 {
+                            let used_frac = vol.used() as f32 / vol.total as f32;
+                            let _ = ui_util::progress_bar(ui, used_frac, &pal, 3.0);
+                            ui.add_space(3.0);
+                        }
+                    }
+                    ui.add_space(6.0);
+                }
+
+                // Saved searches
+                let saved = app.prefs.saved_searches.clone();
+                if !saved.is_empty() {
+                    ui_util::section_title(ui, "Saved Searches", &pal);
+                    for s in saved {
+                        let resp = side_item(ui, &pal, UiIcon::Search, &s.name, false, None).on_hover_text(&s.query);
+                        if resp.clicked() {
+                            app.act(Action::ApplySavedSearch(s.name.clone()));
+                        }
+                        resp.context_menu(|ui| {
+                            if ui.button("Run Search").clicked() {
+                                app.act(Action::ApplySavedSearch(s.name.clone()));
+                                ui.close_menu();
+                            }
+                            if ui.button("Delete").clicked() {
+                                app.act(Action::DeleteSavedSearch(s.name.clone()));
+                                ui.close_menu();
+                            }
+                        });
+                    }
+                    ui.add_space(6.0);
+                }
+
+                // Workspaces
+                let workspaces = app.prefs.workspaces.clone();
+                if !workspaces.is_empty() {
+                    ui_util::section_title(ui, "Workspaces", &pal);
+                    for (i, ws) in workspaces.iter().enumerate() {
+                        let resp = side_item(ui, &pal, UiIcon::Dual, &ws.name, false, Some(&format!("{} tab{}", ws.tabs.len(), if ws.tabs.len() == 1 { "" } else { "s" })));
+                        if resp.clicked() {
+                            app.act(Action::OpenWorkspace(i));
+                        }
+                        resp.context_menu(|ui| {
+                            if ui.button("Open Workspace").clicked() {
+                                app.act(Action::OpenWorkspace(i));
+                                ui.close_menu();
+                            }
+                            if ui.button("Delete Workspace").clicked() {
+                                app.act(Action::DeleteWorkspace(i));
+                                ui.close_menu();
+                            }
+                        });
+                    }
+                    ui.add_space(6.0);
+                }
+
+                // Recent folders
+                let recents: Vec<(PathBuf, f64)> = app.prefs.frecency.top(util::now_unix(), 7);
+                if !recents.is_empty() {
+                    ui_util::section_title(ui, "Recent", &pal);
+                    for (path, _score) in recents {
+                        if !path.is_dir() || path == cwd {
+                            continue;
+                        }
+                        let label = util::display_path(&path);
+                        let resp = side_item(ui, &pal, UiIcon::Folder, &label, false, None).on_hover_text(path.to_string_lossy().to_string());
+                        if resp.clicked() {
+                            app.act(Action::GoTo(path.clone()));
+                        }
+                        resp.context_menu(|ui| {
+                            if ui.button("Open").clicked() {
+                                app.act(Action::GoTo(path.clone()));
+                                ui.close_menu();
+                            }
+                            if ui.button("Forget This Folder").clicked() {
+                                app.prefs.frecency.remove(&util::clean_path(&path));
+                                app.save_prefs();
+                                ui.close_menu();
+                            }
+                        });
+                    }
+                    ui.add_space(6.0);
+                }
+
+                // Workspace save button at the bottom of the list.
+                ui.add_space(4.0);
+                ui_util::hline(ui, &pal);
+                ui.add_space(4.0);
+                if ui_util::subtle_button(ui, "Save Workspace", &pal).on_hover_text("Remember all open tabs and panes as a workspace").clicked() {
+                    app.act(Action::SaveWorkspace);
+                }
+            });
+        });
+}
+
+// ---------------------------------------------------------------------------
+// Status bar
+// ---------------------------------------------------------------------------
+
+pub fn status_bar(ctx: &Context, app: &mut FilezApp) {
+    let pal = app.palette.clone();
+    egui::TopBottomPanel::bottom("filez-status")
+        .frame(
+            Frame::new()
+                .fill(col(pal.chrome))
+                .stroke(Stroke::new(1.0, col(pal.border)))
+                .inner_margin(Margin::symmetric(12, 4)),
+        )
+        .show(ctx, |ui| {
+            let tab = app.active_tab();
+            let cwd = tab.cwd.clone();
+            let n = tab.entries.len();
+            let sel = tab.selection.len();
+            let sel_size: u64 = tab.entries.iter().filter(|e| tab.selection.contains(&e.path) && !e.is_dir).map(|e| e.size).sum();
+            let searching = tab.search.as_ref().map(|s| (s.last_docs, s.total_size));
+            let active_transfers = app.transfers.active_count();
+            let clip = app.clipboard.as_ref().map(|c| match c {
+                crate::app::Clip::Copy(v) => ("Copied", v.len()),
+                crate::app::Clip::Cut(v) => ("Cut", v.len()),
+            });
+            let free = fs_ops::free_space(&cwd);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let text_col = col(pal.text_secondary);
+                match searching {
+                    Some((count, total)) => {
+                        ui.label(RichText::new(format!("{} result{} · {}", util::human_count(count), if count == 1 { "" } else { "s" }, util::human_size(total))).size(11.5).color(text_col));
+                    }
+                    None => {
+                        let mut line = format!("{n} item{}", if n == 1 { "" } else { "s" });
+                        if sel > 0 {
+                            if sel == 1 && sel_size > 0 {
+                                line.push_str(&format!(" · 1 selected ({})", util::human_size(sel_size)));
+                            } else {
+                                line.push_str(&format!(" · {sel} selected"));
+                            }
+                        }
+                        ui.label(RichText::new(line).size(11.5).color(text_col));
+                    }
+                }
+                if let Some((kind, count)) = clip {
+                    ui.label(RichText::new("·").size(11.5).color(col(pal.text_tertiary)));
+                    ui.label(RichText::new(format!("Clipboard: {count} {kind}")).size(11.5).color(col(pal.text_tertiary)));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if let Some(free) = free {
+                        ui.label(RichText::new(format!("{} free", util::human_size(free))).size(11.5).color(text_col)).on_hover_text(util::abbreviate_home(&cwd));
+                    }
+                    if active_transfers > 0 {
+                        let resp = ui.add(egui::Button::new(RichText::new(format!("⇄ {active_transfers} transfer{}", if active_transfers == 1 { "" } else { "s" })).size(11.5).color(col(pal.accent))).frame(false));
+                        if resp.on_hover_text("Open the transfer queue").clicked() {
+                            app.act(Action::OpenQueue);
+                        }
+                    }
+                    if app.index.is_scanning() {
+                        ui.spinner();
+                        ui.label(RichText::new("Indexing").size(11.5).color(col(pal.text_tertiary)));
+                    }
+                });
+            });
+        });
+}
+
+// ---------------------------------------------------------------------------
+// Inspector
+// ---------------------------------------------------------------------------
+
+pub fn inspector(ctx: &Context, app: &mut FilezApp) {
+    let pal = app.palette.clone();
+    egui::SidePanel::right("filez-inspector")
+        .resizable(true)
+        .default_width(306.0)
+        .width_range(240.0..=440.0)
+        .frame(
+            Frame::new()
+                .fill(col(pal.inspector))
+                .stroke(Stroke::new(1.0, col(pal.border)))
+                .inner_margin(Margin::symmetric(10, 10)),
+        )
+        .show(ctx, |ui| {
+            ScrollArea::vertical().id_salt("filez-inspector-scroll").auto_shrink([false, false]).show(ui, |ui| {
+                inspector_body(ui, app, &pal);
+            });
+        });
+}
+
+fn meta_row(ui: &mut Ui, pal: &ThemePalette, label: &str, value: &str, mono: bool) {
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.add_sized(
+            [78.0, 17.0],
+            Label::new(RichText::new(label).size(11.5).color(col(pal.text_tertiary))).halign(Align::LEFT),
+        );
+        let mut rich = RichText::new(value).size(12.2).color(col(pal.text));
+        if mono {
+            rich = rich.monospace().size(11.5);
+        }
+        ui.add(Label::new(rich).wrap());
+    });
+}
+
+fn inspector_body(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
+    let tab = app.active_tab();
+    let primary = tab.primary().cloned();
+    let sel_count = tab.selection.len();
+    let total = tab.entries.len();
+    let cwd = tab.cwd.clone();
+    let Some(entry) = primary else {
+        empty_inspector(ui, app, pal, &cwd);
+        return;
+    };
+
+    // ---- Header ----
+    ui.add_space(2.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(42.0, 42.0), Sense::hover());
+        let folder_col = col(pal.accent);
+        let thumb = if entry.kind == filez_core::model::FileKind::Image && filez_core::preview::is_raster_image(&entry.path) {
+            let bucket = crate::thumbs::BUCKET_SMALL;
+            app.thumbs.request(&entry.path, bucket);
+            app.thumbs.ready(&entry.path, bucket)
+        } else {
+            None
+        };
+        icons::entry_icon(ui.painter(), icon_rect, &entry, folder_col, thumb);
+        ui.vertical(|ui| {
+            ui.add(Label::new(RichText::new(&entry.name).size(14.0).strong().color(col(pal.text))).wrap());
+            ui.add(Label::new(RichText::new(entry.kind_label()).size(11.5).color(col(pal.text_secondary))).wrap());
+        });
+    });
+    if sel_count > 1 {
+        ui.add_space(4.0);
+        ui_util::accent_chip(ui, &format!("{sel_count} of {total} items selected"), pal);
+    }
+    ui.add_space(6.0);
+    ui_util::hline(ui, pal);
+    ui.add_space(6.0);
+
+    // ---- Metadata ----
+    let dir_size = if entry.is_dir { app.dir_sizes.get(&entry.path).copied() } else { None };
+    for row in filez_core::preview::metadata_rows(&entry, dir_size) {
+        meta_row(ui, pal, &row.label, &row.value, row.label == "Path" || row.label == "Permissions");
+    }
+    // Git
+    if entry.is_dir {
+        if let Some(info) = app.git_cache.get(&entry.path).map(|(_, i)| i.clone()).filter(|i| i.is_repo) {
+            meta_row(ui, pal, "Git", &info.summary(), false);
+        }
+    } else if let Some((info, letter)) = app.git_detail_for(&entry.path) {
+        let status = filez_core::git::status_label(letter);
+        let summary = info.summary();
+        let line = if summary.is_empty() { status.to_string() } else { format!("{status} · {summary}") };
+        meta_row(ui, pal, "Git", &line, false);
+    }
+
+    // ---- Entry actions ----
+    ui.add_space(8.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
+        if ui_util::subtle_button(ui, "Quick Look", pal).clicked() {
+            app.pending_actions.push_back(Action::QuickLook.in_pane(app.active_pane));
+        }
+        if ui_util::subtle_button(ui, "Copy Path", pal).clicked() {
+            ui.ctx().copy_text(entry.path.to_string_lossy().to_string());
+            app.push_toast("Copied path", crate::state::ToastKind::Info);
+        }
+        if entry.is_dir {
+            if ui_util::subtle_button(ui, "Open Terminal", pal).clicked() {
+                app.pending_actions.push_back(Action::OpenTerminalIn(entry.path.clone()));
+            }
+            if ui_util::subtle_button(ui, "Open in New Tab", pal).clicked() {
+                app.pending_actions.push_back(Action::GoToInNewTab(entry.path.clone()));
+            }
+        } else if ui_util::subtle_button(ui, "Open", pal).clicked() {
+            app.pending_actions.push_back(Action::OpenPath(entry.path.clone()));
+        }
+    });
+
+    if entry.is_dir {
+        ui.add_space(8.0);
+        // ---- Project info ----
+        if let Some(proj) = app.project_info_for(&entry.path) {
+            ui_util::side_card(pal).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("Project · {}", proj.kind)).size(12.5).strong().color(col(pal.text)));
+                    if let Some(name) = &proj.name {
+                        ui.label(RichText::new(name).size(12.0).color(col(pal.text_secondary)));
+                    }
+                    if let Some(ver) = &proj.version {
+                        ui_util::soft_chip(ui, &format!("v{ver}"), pal);
+                    }
+                });
+                if let Some(desc) = &proj.description {
+                    ui.add(Label::new(RichText::new(desc).size(12.0).color(col(pal.text_secondary))).wrap());
+                }
+                ui.label(RichText::new(format!("Manifest: {} · {}", proj.manifest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), proj.language.label())).size(11.0).color(col(pal.text_tertiary)));
+                if !proj.scripts.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("SCRIPTS (display only — never run by FileZ Manager)").size(10.0).strong().color(col(pal.text_tertiary)));
+                    for script in &proj.scripts {
+                        ui.horizontal(|ui| {
+                            ui.add_sized([62.0, 18.0], Label::new(RichText::new(&script.name).size(12.0).strong().color(col(pal.text))).truncate());
+                            let cmd = ui.add(Label::new(RichText::new(&script.command).size(11.5).monospace().color(col(pal.text_secondary))).truncate());
+                            let _ = cmd.on_hover_text(format!("{}\nSource: {}", script.command, script.source));
+                            if ui.add(egui::Button::new(RichText::new("Copy").size(10.5)).small()).on_hover_text("Copy the command to run it yourself").clicked() {
+                                ui.ctx().copy_text(script.command.clone());
+                                app.push_toast(format!("Copied “{}” command", script.name), crate::state::ToastKind::Info);
+                            }
+                        });
+                    }
+                }
+                let existing_build: Vec<PathBuf> = proj.build_dirs.iter().filter(|d| d.is_dir()).cloned().collect();
+                if !existing_build.is_empty() {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("Build folders:").size(11.0).color(col(pal.text_tertiary)));
+                        for d in &existing_build {
+                            let name = d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            let size = app.dir_sizes.get(d).map(|s| util::human_size(*s)).unwrap_or_else(|| "—".into());
+                            ui_util::soft_chip(ui, &format!("{name} · {size}"), pal);
+                        }
+                    });
+                    if ui_util::subtle_button(ui, "Clean Build Directories…", pal).clicked() {
+                        app.confirm = Some(crate::state::ConfirmDialog {
+                            title: "Remove build directories?".into(),
+                            message: format!("This permanently removes {} generated folder(s) ({}) inside this project. Source files are untouched. This cannot be undone.", existing_build.len(), existing_build.iter().filter_map(|d| d.file_name().map(|n| n.to_string_lossy().to_string())).collect::<Vec<_>>().join(", ")),
+                            confirm_label: "Remove Build Folders".into(),
+                            danger: true,
+                            action: crate::state::ConfirmAction::CleanDirs(existing_build),
+                        });
+                    }
+                }
+            });
+            ui.add_space(8.0);
+        }
+
+        // ---- Folder contents preview ----
+        ui.add_space(2.0);
+        let header = if entry.path == cwd {
+            format!("CONTENTS · {} item{}", total, if total == 1 { "" } else { "s" })
+        } else {
+            "CONTENTS".to_string()
+        };
+        ui.label(RichText::new(header).size(10.5).strong().color(col(pal.text_tertiary)));
+        ui.add_space(3.0);
+        let entries: Vec<FileEntry> = if entry.path == cwd {
+            app.active_tab().entries.iter().take(60).cloned().collect()
+        } else {
+            model::list_dir_visible(&entry.path, app.prefs.hidden_files)
+                .map(|mut v| {
+                    model::sort_entries(&mut v, &filez_core::model::SortSpec::default(), &app.dir_sizes);
+                    v.into_iter().take(40).collect()
+                })
+                .unwrap_or_default()
+        };
+        if entries.is_empty() {
+            ui.label(RichText::new("This folder is empty.").size(12.0).color(col(pal.text_tertiary)));
+        }
+        for child in entries {
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), Sense::click());
+            let p = ui.painter();
+            if resp.hovered() {
+                p.rect_filled(rect, CornerRadius::same(5), alpha(col(pal.text), 14));
+            }
+            let ir = Rect::from_center_size(egui::pos2(rect.left() + 11.0, rect.center().y), egui::vec2(14.0, 14.0));
+            icons::entry_icon(p, ir, &child, col(pal.accent), None);
+            let size_text = if child.is_dir {
+                app.dir_sizes.get(&child.path).map(|s| util::short_size(*s)).unwrap_or_default()
+            } else {
+                util::short_size(child.size)
+            };
+            let size_w = if size_text.is_empty() { 0.0 } else { size_text.chars().count() as f32 * 6.5 + 8.0 };
+            let name = ui_util::fit_px(&child.name, rect.width() - 32.0 - size_w, 6.8);
+            p.text(egui::pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.2), col(pal.text));
+            if !size_text.is_empty() {
+                p.text(egui::pos2(rect.right() - 4.0, rect.center().y), Align2::RIGHT_CENTER, size_text, FontId::proportional(10.8), col(pal.text_tertiary));
+            }
+            if resp.clicked() {
+                if child.is_dir {
+                    app.pending_actions.push_back(Action::GoTo(child.path.clone()));
+                } else {
+                    app.pending_actions.push_back(Action::RevealPath(child.path.clone()));
+                }
+            }
+            resp.context_menu(|ui| {
+                if ui.button("Open").clicked() {
+                    app.pending_actions.push_back(Action::OpenPath(child.path.clone()));
+                    ui.close_menu();
+                }
+                if ui.button("Reveal in Folder").clicked() {
+                    app.pending_actions.push_back(Action::RevealPath(child.path.clone()));
+                    ui.close_menu();
+                }
+                if ui.button("Quick Look").clicked() {
+                    app.pending_actions.push_back(Action::QuickLookPath(child.path.clone()));
+                    ui.close_menu();
+                }
+            });
+        }
+        return;
+    }
+
+    // ---- File preview ----
+    ui.add_space(8.0);
+    ui_util::hline(ui, pal);
+    ui.add_space(6.0);
+    let stats = {
+        let data = app.preview_for(&entry);
+        data.and_then(preview_ui::preview_stats)
+    };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("PREVIEW").size(10.5).strong().color(col(pal.text_tertiary)));
+        if let Some(s) = &stats {
+            ui.label(RichText::new(s).size(11.0).color(col(pal.text_tertiary)));
+        }
+    });
+    ui.add_space(4.0);
+    let is_scroll_both = matches!(
+        app.preview.as_ref().map(|(_, d)| d),
+        Some(crate::state::PreviewData::Text { .. }) | Some(crate::state::PreviewData::Json { .. })
+    );
+    let is_image = matches!(app.preview.as_ref().map(|(_, d)| d), Some(crate::state::PreviewData::Image { .. }));
+    let path = entry.path.clone();
+    let max_h = (ui.available_height() - 30.0).clamp(160.0, 420.0);
+    if is_scroll_both {
+        ScrollArea::both().id_salt("insp-preview-text").max_height(max_h).auto_shrink([false, false]).show(ui, |ui| {
+            if let Some((_, data)) = app.preview.as_ref() {
+                preview_ui::preview_ui(ui, data, &path, pal, &mut app.thumbs, 260.0);
+            }
+        });
+    } else if let Some((_, data)) = app.preview.as_ref() {
+        if is_image {
+            preview_ui::preview_ui(ui, data, &path, pal, &mut app.thumbs, 280.0);
+        } else {
+            ScrollArea::vertical().id_salt("insp-preview-other").max_height(max_h).auto_shrink([false, false]).show(ui, |ui| {
+                if let Some((_, data)) = app.preview.as_ref() {
+                    preview_ui::preview_ui(ui, data, &path, pal, &mut app.thumbs, 260.0);
+                }
+            });
+        }
+    }
+}
+
+fn empty_inspector(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, cwd: &Path) {
+    ui.add_space(10.0);
+    ui.label(RichText::new("No item selected").size(14.0).strong().color(col(pal.text)));
+    ui.add_space(2.0);
+    ui.add(Label::new(RichText::new("Move with the arrow keys or click an item to see its details and preview here.").size(12.0).color(col(pal.text_secondary))).wrap());
+    ui.add_space(10.0);
+    ui_util::hline(ui, pal);
+    ui.add_space(10.0);
+    ui.label(RichText::new("CURRENT FOLDER").size(10.5).strong().color(col(pal.text_tertiary)));
+    ui.add_space(3.0);
+    ui.add(Label::new(RichText::new(cwd.to_string_lossy().to_string()).size(11.5).monospace().color(col(pal.text_secondary))).wrap());
+    ui.add_space(6.0);
+    let items = app.active_tab().entries.len();
+    let total: u64 = app
+        .active_tab()
+        .entries
+        .iter()
+        .map(|e| if e.is_dir { app.dir_sizes.get(&e.path).copied().unwrap_or(0) } else { e.size })
+        .sum();
+    ui.label(RichText::new(format!("{items} items · {}", util::human_size(total))).size(12.0).color(col(pal.text_secondary)));
+    if let Some(free) = fs_ops::free_space(cwd) {
+        ui.add_space(6.0);
+        let vol = app.volumes.iter().filter(|v| cwd.starts_with(&v.mount_point)).max_by_key(|v| v.mount_point.as_os_str().len());
+        if let Some(v) = vol {
+            if v.total > 0 {
+                let _ = ui_util::progress_bar(ui, v.used() as f32 / v.total as f32, pal, 5.0);
+                ui.add_space(4.0);
+                ui.label(RichText::new(format!("{} free of {} on {}", util::human_size(free), util::human_size(v.total), v.name)).size(11.5).color(col(pal.text_secondary)));
+            }
+        } else {
+            ui.label(RichText::new(format!("{} free", util::human_size(free))).size(11.5).color(col(pal.text_secondary)));
+        }
+    }
+    ui.add_space(14.0);
+    ui_util::hline(ui, pal);
+    ui.add_space(10.0);
+    ui.label(RichText::new("TIPS").size(10.5).strong().color(col(pal.text_tertiary)));
+    ui.add_space(4.0);
+    for (keys, what) in [
+        ("Ctrl+K", "Command palette — jump to folders and run any command"),
+        ("Ctrl+F", "Plain-English search across indexed folders"),
+        ("Space", "Quick Look the item under the cursor"),
+        ("F2", "Rename · Shift+F2 batch rename"),
+        ("Ctrl+1…5", "Switch between Icons, List, Columns, Gallery and Disk Usage"),
+        ("Ctrl+\\", "Toggle the second pane"),
+    ] {
+        ui.horizontal(|ui| {
+            ui_util::kbd(ui, keys, pal);
+            ui.add(Label::new(RichText::new(what).size(11.5).color(col(pal.text_secondary))).wrap());
+        });
+        ui.add_space(2.0);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Central panel
+// ---------------------------------------------------------------------------
+
+pub fn central(ctx: &Context, app: &mut FilezApp) {
+    let pal = app.palette.clone();
+    egui::CentralPanel::default()
+        .frame(Frame::new().fill(col(pal.content)).inner_margin(Margin::same(6)))
+        .show(ctx, |ui| {
+            if app.dual {
+                let gap = 6.0;
+                let avail = ui.available_size();
+                let w = ((avail.x - gap) / 2.0).max(120.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    ui.allocate_ui_with_layout(egui::vec2(w, avail.y), Layout::top_down(Align::Min), |ui| {
+                        ui.set_width(w);
+                        ui.set_height(avail.y);
+                        views::show_pane(ui, app, 0);
+                    });
+                    ui.allocate_ui_with_layout(egui::vec2(w, avail.y), Layout::top_down(Align::Min), |ui| {
+                        ui.set_width(w);
+                        ui.set_height(avail.y);
+                        views::show_pane(ui, app, 1);
+                    });
+                });
+            } else {
+                views::show_pane(ui, app, app.active_pane);
+            }
+        });
+}
+
+/// Shared button style for dialogs and overlays.
+pub fn small_close_button(ui: &mut Ui, pal: &ThemePalette) -> bool {
+    ui.add(egui::Button::new(RichText::new("Close").size(12.0).color(col(pal.text))).fill(col(pal.chrome)).stroke(Stroke::new(1.0, col(pal.border))).corner_radius(7)).clicked()
+}
+
+pub fn secondary(ui: &Ui) -> Color32 {
+    ui_util::secondary(ui)
+}
+
+pub fn _keep_mix_import(c: Color32) -> Color32 {
+    mix(c, c, 0.5)
+}
