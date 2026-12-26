@@ -21,7 +21,7 @@ use filez_core::util;
 use crate::app::FilezApp;
 use crate::icons::{self, UiIcon};
 use crate::preview_ui;
-use crate::state::{Action, ClickMods, PreviewData};
+use crate::state::{Action, ClickMods, PreviewData, ToastKind};
 use crate::theme_map::{alpha, col, mix};
 use crate::thumbs::{bucket_for, BUCKET_SMALL, BUCKET_TILE};
 use crate::util as ui_util;
@@ -203,6 +203,15 @@ fn entry_menu(ui: &mut Ui, app: &mut FilezApp, pane: usize, entry: &FileEntry, s
     }
     if entry.is_dir {
         let _ = menu_item(ui, app, "Open Terminal Here", Action::OpenTerminalIn(entry.path.clone()).in_pane(pane));
+        if ui.button("Add to Places").clicked() {
+            if app.prefs.add_custom_place(&entry.path) {
+                app.save_prefs();
+                app.push_toast("Added to Places", ToastKind::Info);
+            } else {
+                app.push_toast("Folder is already in Places", ToastKind::Info);
+            }
+            ui.close_menu();
+        }
         ui.separator();
     }
     let _ = menu_item(ui, app, "Copy", Action::CopySelection.in_pane(pane));
@@ -346,6 +355,18 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
     let _ = active;
 }
 
+fn tag_dot(tag: Option<&str>) -> Color32 {
+    match tag {
+        Some("red") => Color32::from_rgb(220, 80, 70),
+        Some("orange") => Color32::from_rgb(235, 145, 55),
+        Some("yellow") => Color32::from_rgb(235, 205, 70),
+        Some("green") => Color32::from_rgb(80, 185, 110),
+        Some("blue") => Color32::from_rgb(75, 145, 220),
+        Some("purple") => Color32::from_rgb(170, 105, 215),
+        _ => Color32::TRANSPARENT,
+    }
+}
+
 fn paint_list_row(
     ui: &mut Ui,
     app: &mut FilezApp,
@@ -392,6 +413,10 @@ fn paint_list_row(
     }
     let thumb = app.thumbs.ready(&entry.path, bucket);
     icons::entry_icon(painter, icon_rect, &entry, folder_color(pal), thumb);
+    let dot = tag_dot(app.prefs.color_tag(&entry.path));
+    if dot != Color32::TRANSPARENT {
+        painter.circle_filled(pos2(rect.left() + 7.0, cy), 3.5, dot);
+    }
 
     // Git badge sits just after the name column's text area.
     let name_x = rect.left() + 36.0;
@@ -645,6 +670,10 @@ fn paint_icon_tile(
     };
     // `thumbs` was borrowed immutably above; painting happens through &mut app.thumbs.ready result (a copy).
     icons::entry_icon(painter, icon_rect, &entry, folder, thumb);
+    let dot = tag_dot(app.prefs.color_tag(&entry.path));
+    if dot != Color32::TRANSPARENT {
+        painter.circle_filled(pos2(icon_rect.right() - 1.0, icon_rect.top() + 1.0), 4.0, dot);
+    }
     if let Some((letter, badge)) = is_git_tracked(app, &cwd, &entry) {
         paint_git_badge(painter, pos2(icon_rect.right() - 6.0, icon_rect.top() + 8.0), letter, badge);
     }

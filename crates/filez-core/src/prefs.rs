@@ -172,6 +172,9 @@ pub struct Prefs {
     pub icon_size: u32,
     pub font_scale: f32,
     pub favorites: Vec<PathBuf>,
+    /// Custom folders shown in the Places sidebar.
+    #[serde(default)]
+    pub custom_places: Vec<PathBuf>,
     /// macOS-style color tags keyed by cleaned file or folder path.
     #[serde(default)]
     pub color_tags: HashMap<String, String>,
@@ -201,6 +204,7 @@ impl Default for Prefs {
             icon_size: 92,
             font_scale: 1.0,
             favorites: Vec::new(),
+            custom_places: Vec::new(),
             color_tags: HashMap::new(),
             saved_searches: Vec::new(),
             folder_views: HashMap::new(),
@@ -291,6 +295,20 @@ impl Prefs {
         if !self.favorites.iter().any(|p| p == &path) {
             self.favorites.push(path);
         }
+    }
+
+    pub fn add_custom_place(&mut self, path: &Path) -> bool {
+        let path = crate::util::clean_path(&crate::util::expand_tilde(&path.to_string_lossy()));
+        if !path.is_dir() || self.custom_places.iter().any(|p| p == &path) {
+            return false;
+        }
+        self.custom_places.push(path);
+        true
+    }
+
+    pub fn remove_custom_place(&mut self, path: &Path) {
+        let path = crate::util::clean_path(&crate::util::expand_tilde(&path.to_string_lossy()));
+        self.custom_places.retain(|p| p != &path);
     }
 
     pub fn set_color_tag(&mut self, path: &Path, color: &str) {
@@ -459,6 +477,22 @@ mod tests {
     }
 
     #[test]
+    fn custom_places_and_tags_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let place = dir.path().join("Projects");
+        fs::create_dir_all(&place).unwrap();
+        let mut prefs = Prefs::default();
+        assert!(prefs.add_custom_place(&place));
+        prefs.set_color_tag(&place, "green");
+        prefs.save(&path).unwrap();
+
+        let loaded = Prefs::load(&path);
+        assert_eq!(loaded.custom_places, vec![crate::util::clean_path(&place)]);
+        assert_eq!(loaded.color_tag(&place), Some("green"));
+    }
+
+    #[test]
     fn resetting_and_sanitizing_prefs() {
         let mut prefs = Prefs::default();
         prefs.set_folder_view(Path::new("/x"), FolderView { view: Some(ViewMode::Columns), ..Default::default() });
@@ -482,6 +516,13 @@ mod tests {
     #[test]
     fn favorites_and_workspaces_dedupe() {
         let mut prefs = Prefs::default();
+        let place_dir = tempfile::tempdir().unwrap();
+        assert!(prefs.add_custom_place(place_dir.path()));
+        assert!(!prefs.add_custom_place(place_dir.path()));
+        assert_eq!(prefs.custom_places, vec![crate::util::clean_path(place_dir.path())]);
+        prefs.remove_custom_place(place_dir.path());
+        assert!(prefs.custom_places.is_empty());
+
         prefs.set_favorite(Path::new("/tmp/one"));
         prefs.set_favorite(Path::new("/tmp/one"));
         assert_eq!(prefs.favorites.len(), 1);

@@ -656,7 +656,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
 
                 // Places
                 let places = app.places.clone();
-                if !places.is_empty() {
+                if !places.is_empty() || !app.prefs.custom_places.is_empty() {
                     ui_util::section_title(ui, "Places", &pal);
                     for place in places {
                         if !place.path.is_dir() {
@@ -690,10 +690,71 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                             }
                         });
                     }
+                    for custom in app.prefs.custom_places.clone() {
+                        if !custom.is_dir() {
+                            continue;
+                        }
+                        let label = custom.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| util::display_path(&custom));
+                        let resp = side_item(ui, &pal, UiIcon::Folder, &label, cwd == custom, None)
+                            .on_hover_text(custom.to_string_lossy().to_string());
+                        if let Some(tag) = app.prefs.color_tag(&custom) {
+                            let dot = match tag {
+                                "red" => egui::Color32::from_rgb(220, 80, 70),
+                                "orange" => egui::Color32::from_rgb(235, 145, 55),
+                                "yellow" => egui::Color32::from_rgb(235, 205, 70),
+                                "green" => egui::Color32::from_rgb(80, 185, 110),
+                                "blue" => egui::Color32::from_rgb(75, 145, 220),
+                                "purple" => egui::Color32::from_rgb(170, 105, 215),
+                                _ => egui::Color32::TRANSPARENT,
+                            };
+                            ui.painter().circle_filled(egui::pos2(resp.rect.right() - 12.0, resp.rect.center().y), 4.0, dot);
+                        }
+                        if resp.clicked() {
+                            app.act(Action::GoTo(custom.clone()));
+                        }
+                        resp.context_menu(|ui| {
+                            if ui.button("Open").clicked() {
+                                app.act(Action::GoTo(custom.clone()));
+                                ui.close_menu();
+                            }
+                            if ui.button("Remove from Places").clicked() {
+                                app.prefs.remove_custom_place(&custom);
+                                app.save_prefs();
+                                ui.close_menu();
+                            }
+                        });
+                    }
                     // Trash shortcut.
                     let trash_icon = UiIcon::Trash;
                     if side_item(ui, &pal, trash_icon, "Trash", false, None).on_hover_text("Open the trash manager").clicked() {
                         app.act(Action::OpenTrash);
+                    }
+                    ui.add_space(6.0);
+                }
+
+                // Tags
+                let tags: Vec<String> = app.prefs.color_tags.values().filter(|v| matches!(v.as_str(), "red" | "orange" | "yellow" | "green" | "blue" | "purple")).cloned().collect::<std::collections::HashSet<_>>().into_iter().collect();
+                if !tags.is_empty() {
+                    ui_util::section_title(ui, "Tags", &pal);
+                    let mut tag_order = tags;
+                    tag_order.sort();
+                    for tag in tag_order {
+                        let (label, dot) = match tag.as_str() {
+                            "red" => ("Red", egui::Color32::from_rgb(220, 80, 70)),
+                            "orange" => ("Orange", egui::Color32::from_rgb(235, 145, 55)),
+                            "yellow" => ("Yellow", egui::Color32::from_rgb(235, 205, 70)),
+                            "green" => ("Green", egui::Color32::from_rgb(80, 185, 110)),
+                            "blue" => ("Blue", egui::Color32::from_rgb(75, 145, 220)),
+                            "purple" => ("Purple", egui::Color32::from_rgb(170, 105, 215)),
+                            _ => continue,
+                        };
+                        let active = app.active_tag.as_deref() == Some(tag.as_str());
+                        let resp = side_item(ui, &pal, UiIcon::Check, label, active, None);
+                        ui.painter().circle_filled(egui::pos2(resp.rect.right() - 14.0, resp.rect.center().y), 5.0, dot);
+                        if resp.clicked() {
+                            app.active_tag = if active { None } else { Some(tag.clone()) };
+                            app.refresh_active(false);
+                        }
                     }
                     ui.add_space(6.0);
                 }

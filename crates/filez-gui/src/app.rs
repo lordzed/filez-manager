@@ -106,6 +106,7 @@ pub struct FilezApp {
 
     pub places: Vec<fs_ops::Place>,
     pub volumes: Vec<fs_ops::Volume>,
+    pub active_tag: Option<String>,
 
     // Sizes
     pub dir_sizes: HashMap<PathBuf, u64>,
@@ -309,6 +310,7 @@ impl FilezApp {
             thumbs: ThumbCache::new(),
             places: fs_ops::places(),
             volumes: fs_ops::volumes(),
+            active_tag: None,
             dir_sizes: HashMap::new(),
             size_inflight: HashSet::new(),
             size_tx,
@@ -570,6 +572,7 @@ impl FilezApp {
     // -----------------------------------------------------------------------
 
     pub fn navigate(&mut self, pane: usize, path: &Path, record: bool) {
+        self.active_tag = None;
         let cleaned = util::clean_path(&util::expand_tilde(&path.to_string_lossy()));
         if !cleaned.is_dir() {
             self.push_toast(format!("Can’t open “{}”: not a folder", util::display_path(&cleaned)), ToastKind::Error);
@@ -653,6 +656,9 @@ impl FilezApp {
             let sizes = &self.dir_sizes;
             let tab = &mut self.panes[pane].tabs[idx];
             load_folder(tab, hidden, &rv.sort, sizes);
+            if let Some(tag) = self.active_tag.clone() {
+                tab.entries.retain(|entry| self.prefs.color_tag(&entry.path) == Some(tag.as_str()));
+            }
         }
         if self.prefs.folder_sizes && !searching {
             self.request_sizes_in_tab(pane, idx, force_sizes);
@@ -2547,6 +2553,20 @@ impl FilezApp {
             }
             if pressed(ctx, Modifiers::CTRL, Key::Num0) {
                 self.run_action(Action::ZoomReset, ctx);
+                return;
+            }
+        }
+
+        // Physical mouse back/forward buttons (egui maps them to Extra1/Extra2).
+        if allow_file_actions {
+            let mouse_back = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Extra1));
+            let mouse_forward = ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Extra2));
+            if mouse_back {
+                self.run_action(Action::Back, ctx);
+                return;
+            }
+            if mouse_forward {
+                self.run_action(Action::Forward, ctx);
                 return;
             }
         }
