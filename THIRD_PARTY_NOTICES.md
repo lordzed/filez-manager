@@ -1,48 +1,14 @@
 # Third-party notices
 
-FileZ Manager is an independent Rust rebuild of
-[Strata Files](https://github.com/cristipufu/strata-files), the macOS file
-manager by Cristian Pufu, and is distributed under the MIT License (see
-`LICENSE`).
+FileZ Manager is distributed under the MIT License (see `LICENSE`).
 
-## Original Strata Files
+## Bundled themes
 
-The application's design, feature set, theme format and the bundled theme
-colour definitions originate from the upstream Strata Files project:
-
-- Copyright (c) 2026 Cristian Pufu
-- License: MIT — <https://github.com/cristipufu/strata-files>
-- Bundled theme files in `assets/themes/` (Amber, Blue, Catppuccin, Coral,
-  Dracula, Graphite, Green, Ice, Midnight, Plum, Purple, Rose, Sage, Sand,
-  Slate, Teal and Tokyo Night) are taken from that project. Palette names such
-  as Catppuccin, Dracula and Tokyo Night refer to their respective community
-  colour schemes.
-
-Upstream MIT notice:
-
-```text
-MIT License
-
-Copyright (c) 2026 Cristian Pufu
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+Bundled theme files in `assets/themes/` (Amber, Blue, Catppuccin, Coral,
+Dracula, Graphite, Green, Ice, Midnight, Plum, Purple, Rose, Sage, Sand,
+Slate, Teal and Tokyo Night) are colour schemes for this application. Palette
+names such as Catppuccin, Dracula and Tokyo Night refer to their respective
+community colour schemes.
 
 ## Rust crates
 

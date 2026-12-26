@@ -1,16 +1,13 @@
 # FileZ Manager for Linux
 
-A fast, keyboard-first, native file manager for Linux, rebuilt in **Rust** from
-[Strata Files](https://github.com/cristipufu/strata-files) (the macOS Swift/AppKit
-app by Cristian Pufu).
+A fast, keyboard-first, native file manager for Linux, written in **Rust**.
 
-The project is a functional rebuild rather than a line-for-line port of the
-~155k-line Swift app. It keeps the ideas that make Strata Files distinctive —
+FileZ Manager is a native implementation rather than a wrapper. It offers
 five Finder-style views, dual panes, a command palette, plain-English search,
 real folder sizes, a treemap disk-usage map, a background transfer queue with
 conflicts and pause/resume, safe undo, a Freedesktop trash, Quick Look
-previews, batch rename, duplicate finding and bundled themes — and implements
-them as a native GPU-painted desktop app with no GTK/Qt/web runtime.
+previews, batch rename, duplicate finding and bundled themes — implemented as
+a native GPU-painted desktop app with no GTK/Qt/web runtime.
 
 ```
 crates/
@@ -223,11 +220,6 @@ For portable or test use, `FILEZ_MANAGER_CONFIG_DIR`, `FILEZ_MANAGER_CACHE_DIR`
 and `FILEZ_MANAGER_DATA_DIR` override each location. Settings offers buttons
 to clear thumbnails, recent folders and history, rebuild the index, open the
 trash and launch duplicate finding.
-
-The app was previously named Strata Files. Data left in the old
-`strata-files` directories is not imported automatically; copy it into the
-matching `filez-manager` directory if you want to keep those preferences,
-sessions or saved searches.
 
 ## Platform support and current limitations
 
