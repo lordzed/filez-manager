@@ -1256,6 +1256,96 @@ fn show_settings(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) -> bool 
                     }
                 }
 
+                // ---- Cloud Accounts ---------------------------------------
+                ui_util::section_title(ui, "Cloud Accounts", pal);
+                if !filez_core::cloud::rclone_available() {
+                    hint_line(ui, "rclone is not installed or is unavailable in PATH.", pal);
+                    hint_line(ui, "Install rclone, configure a remote, then reopen Settings.", pal);
+                } else {
+                    let remotes = filez_core::cloud::configured_remotes().unwrap_or_default();
+                    if remotes.is_empty() {
+                        hint_line(ui, "rclone is available, but no configured remotes were found.", pal);
+                        hint_line(ui, "Run `rclone config` once, then reopen Settings.", pal);
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            for remote in &remotes {
+                                let provider = remote.provider.as_deref().unwrap_or("configured remote");
+                                let already = app.prefs.cloud_accounts.iter().any(|a| a.remote_name == remote.name);
+                                if ui_util::subtle_button(ui, &format!("+ {} ({provider})", remote.name), pal).clicked() && !already {
+                                    let provider_kind = provider.to_lowercase();
+                                    let provider = if provider_kind.contains("google") && provider_kind.contains("drive") {
+                                        "google_drive"
+                                    } else if provider_kind.contains("google") {
+                                        "google_cloud_storage"
+                                    } else if provider_kind.contains("mega") {
+                                        "mega"
+                                    } else if provider_kind.contains("zoho") {
+                                        "zoho_workdrive"
+                                    } else {
+                                        "google_drive"
+                                    };
+                                    let id = format!("cloud-{}", remote.name);
+                                    let account = filez_core::prefs::CloudAccount {
+                                        id,
+                                        display_name: remote.name.clone(),
+                                        provider: provider.into(),
+                                        remote_name: remote.name.clone(),
+                                        root_location: None,
+                                    };
+                                    let _ = app.prefs.upsert_cloud_account(account);
+                                    app.save_prefs();
+                                }
+                            }
+                        });
+                    }
+
+                    let accounts = app.prefs.cloud_accounts.clone();
+                    if accounts.is_empty() {
+                        hint_line(ui, "No cloud accounts have been added to FileZ yet.", pal);
+                    } else {
+                        for account in accounts {
+                            Frame::new()
+                                .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
+                                .stroke(Stroke::new(1.0, col(pal.border)))
+                                .corner_radius(CornerRadius::same(7))
+                                .inner_margin(Margin::symmetric(10, 6))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(&account.display_name).size(12.5).strong().color(col(pal.text)));
+                                            let status = if app.cloud_mounts.is_mounted(&account.remote_name) { "Connected" } else { "Not mounted" };
+                                            ui.label(RichText::new(format!("{} · {} · {}", account.provider, account.remote_name, status)).size(10.5).color(col(pal.text_secondary)));
+                                        });
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            if ui_util::subtle_button(ui, "Remove", pal).clicked() {
+                                                let _ = app.disconnect_cloud_account(&account);
+                                                app.prefs.remove_cloud_account(&account.id);
+                                                app.save_prefs();
+                                            }
+                                            if app.cloud_mounts.is_mounted(&account.remote_name) {
+                                                if ui_util::subtle_button(ui, "Disconnect", pal).clicked() {
+                                                    let _ = app.disconnect_cloud_account(&account);
+                                                }
+                                                if ui_util::subtle_button(ui, "Open", pal).clicked() {
+                                                    match app.connect_cloud_account(&account) {
+                                                        Ok(path) => app.act(Action::GoTo(path)),
+                                                        Err(err) => app.push_toast(format!("Couldn’t open cloud account: {err}"), ToastKind::Error),
+                                                    }
+                                                }
+                                            } else if ui_util::subtle_button(ui, "Connect", pal).clicked() {
+                                                match app.connect_cloud_account(&account) {
+                                                    Ok(path) => app.act(Action::GoTo(path)),
+                                                    Err(err) => app.push_toast(format!("Couldn’t mount cloud account: {err}"), ToastKind::Error),
+                                                }
+                                            }
+                                        });
+                                    });
+                                });
+                            ui.add_space(4.0);
+                        }
+                    }
+                }
+
                 // ---- Maintenance ------------------------------------------
                 ui_util::section_title(ui, "Storage & Maintenance", pal);
                 ui.horizontal_wrapped(|ui| {

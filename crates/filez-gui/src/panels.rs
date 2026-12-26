@@ -798,6 +798,47 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                     ui.add_space(6.0);
                 }
 
+                // Cloud accounts (rclone remotes, mounted on demand).
+                let cloud_accounts = app.prefs.cloud_accounts.clone();
+                if !cloud_accounts.is_empty() {
+                    ui_util::section_title(ui, "Cloud", &pal);
+                    for account in &cloud_accounts {
+                        let mounted = app.cloud_mounts.is_mounted(&account.remote_name);
+                        let mount_point = app.cloud_mount_point(account);
+                        let status = if mounted { "Connected" } else { "Not mounted" };
+                        let resp = side_item(ui, &pal, UiIcon::Disk, &account.display_name, mounted && cwd == mount_point, Some(status))
+                            .on_hover_text(format!("{} · rclone remote: {}", account.provider, account.remote_name));
+                        if resp.clicked() {
+                            match app.connect_cloud_account(account) {
+                                Ok(path) => app.act(Action::GoTo(path)),
+                                Err(err) => app.push_toast(format!("Couldn’t mount cloud account: {err}"), ToastKind::Error),
+                            }
+                        }
+                        resp.context_menu(|ui| {
+                            if ui.button("Open").clicked() {
+                                match app.connect_cloud_account(account) {
+                                    Ok(path) => app.act(Action::GoTo(path)),
+                                    Err(err) => app.push_toast(format!("Couldn’t mount cloud account: {err}"), ToastKind::Error),
+                                }
+                                ui.close_menu();
+                            }
+                            if mounted && ui.button("Disconnect").clicked() {
+                                if let Err(err) = app.disconnect_cloud_account(account) {
+                                    app.push_toast(format!("Couldn’t disconnect cloud account: {err}"), ToastKind::Error);
+                                }
+                                ui.close_menu();
+                            }
+                            if ui.button("Remove Account").clicked() {
+                                let _ = app.disconnect_cloud_account(account);
+                                app.prefs.remove_cloud_account(&account.id);
+                                app.save_prefs();
+                                ui.close_menu();
+                            }
+                        });
+                    }
+                    ui.add_space(6.0);
+                }
+
                 // Volumes
                 let volumes = app.volumes.clone();
                 if !volumes.is_empty() {

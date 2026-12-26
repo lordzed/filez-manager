@@ -153,6 +153,15 @@ pub struct Workspace {
     pub secondary_tabs: Vec<PathBuf>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudAccount {
+    pub id: String,
+    pub display_name: String,
+    pub provider: String,
+    pub remote_name: String,
+    pub root_location: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
@@ -182,6 +191,9 @@ pub struct Prefs {
     pub folder_views: HashMap<String, FolderView>,
     pub frecency: Frecency,
     pub workspaces: Vec<Workspace>,
+    /// Non-secret rclone account metadata. Tokens stay in rclone configuration.
+    #[serde(default)]
+    pub cloud_accounts: Vec<CloudAccount>,
     pub last_dir: Option<PathBuf>,
 }
 
@@ -210,6 +222,7 @@ impl Default for Prefs {
             folder_views: HashMap::new(),
             frecency: Frecency::default(),
             workspaces: Vec::new(),
+            cloud_accounts: Vec::new(),
             last_dir: None,
         }
     }
@@ -358,6 +371,25 @@ impl Prefs {
         true
     }
 
+    pub fn upsert_cloud_account(&mut self, account: CloudAccount) -> bool {
+        let id = account.id.trim();
+        let remote = account.remote_name.trim();
+        let provider = account.provider.trim().to_lowercase();
+        if id.is_empty() || remote.is_empty() || !matches!(provider.as_str(), "google_drive" | "google_cloud_storage" | "mega" | "zoho_workdrive") {
+            return false;
+        }
+        if let Some(existing) = self.cloud_accounts.iter_mut().find(|a| a.id == id) {
+            *existing = account;
+        } else {
+            self.cloud_accounts.push(account);
+        }
+        true
+    }
+
+    pub fn remove_cloud_account(&mut self, id: &str) {
+        self.cloud_accounts.retain(|a| a.id != id);
+    }
+
     pub fn save_workspace(&mut self, workspace: Workspace) {
         let name = workspace.name.trim().to_string();
         if name.is_empty() {
@@ -490,6 +522,25 @@ mod tests {
         let loaded = Prefs::load(&path);
         assert_eq!(loaded.custom_places, vec![crate::util::clean_path(&place)]);
         assert_eq!(loaded.color_tag(&place), Some("green"));
+    }
+
+    #[test]
+    fn cloud_accounts_roundtrip_without_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("prefs.json");
+        let mut prefs = Prefs::default();
+        assert!(prefs.upsert_cloud_account(CloudAccount {
+            id: "gdrive-main".into(),
+            display_name: "Google Drive".into(),
+            provider: "google_drive".into(),
+            remote_name: "gdrive".into(),
+            root_location: Some("Team Drive".into()),
+        }));
+        prefs.save(&path).unwrap();
+        let loaded = Prefs::load(&path);
+        assert_eq!(loaded.cloud_accounts.len(), 1);
+        assert_eq!(loaded.cloud_accounts[0].remote_name, "gdrive");
+        assert_eq!(loaded.cloud_accounts[0].root_location.as_deref(), Some("Team Drive"));
     }
 
     #[test]

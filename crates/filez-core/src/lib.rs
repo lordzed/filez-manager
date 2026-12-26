@@ -26,6 +26,7 @@
 
 pub mod archive;
 pub mod batch_rename;
+pub mod cloud;
 pub mod frecency;
 pub mod fs_ops;
 pub mod git;

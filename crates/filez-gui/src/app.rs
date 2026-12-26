@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -107,6 +108,7 @@ pub struct FilezApp {
     pub places: Vec<fs_ops::Place>,
     pub volumes: Vec<fs_ops::Volume>,
     pub network_locations: Vec<fs_ops::NetworkLocation>,
+    pub cloud_mounts: filez_core::cloud::RcloneMountManager,
     pub active_tag: Option<String>,
 
     // Sizes
@@ -312,6 +314,7 @@ impl FilezApp {
             places: fs_ops::places(),
             volumes: fs_ops::volumes(),
             network_locations: fs_ops::network_locations(),
+            cloud_mounts: filez_core::cloud::RcloneMountManager::default(),
             active_tag: None,
             dir_sizes: HashMap::new(),
             size_inflight: HashSet::new(),
@@ -706,6 +709,21 @@ impl FilezApp {
         if !batch.is_empty() {
             let _ = self.size_tx.send(batch);
         }
+    }
+
+    pub fn cloud_mount_point(&self, account: &filez_core::prefs::CloudAccount) -> PathBuf {
+        let safe_name: String = account.id.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        self.paths.data_dir.join("cloud").join(safe_name)
+    }
+
+    pub fn connect_cloud_account(&mut self, account: &filez_core::prefs::CloudAccount) -> io::Result<PathBuf> {
+        let mount_point = self.cloud_mount_point(account);
+        self.cloud_mounts.mount(&account.remote_name, &mount_point)?;
+        Ok(mount_point)
+    }
+
+    pub fn disconnect_cloud_account(&mut self, account: &filez_core::prefs::CloudAccount) -> io::Result<()> {
+        self.cloud_mounts.disconnect(&account.remote_name)
     }
 
     pub fn resolved_for_tab(&self, pane: usize, idx: usize) -> filez_core::prefs::ResolvedView {
@@ -2030,6 +2048,7 @@ impl FilezApp {
     // -----------------------------------------------------------------------
 
     fn poll_background(&mut self, ctx: &Context, now: f64) {
+        self.cloud_mounts.prune_finished();
         // Convert completed thumbnail decodes into egui textures every frame.
         // Without this poll, raster image previews remain in the loading state.
         if self.thumbs.poll(ctx) {
