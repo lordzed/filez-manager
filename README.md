@@ -327,7 +327,7 @@ was not run inside a Linux desktop session here.
 
 ## Credits and licence
 
-MIT — see [LICENSE](LICENSE). Original Strata Files © 2026 Cristian Pufu;
-FileZ Manager rebuild © 2026 FileZ Manager contributors. Bundled themes and
+MIT — see [LICENSE](LICENSE).
+FileZ Manager © 2026 FileZ Manager contributors. Bundled themes and
 other third-party components are credited in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
