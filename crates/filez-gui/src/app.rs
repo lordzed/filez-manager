@@ -106,6 +106,7 @@ pub struct FilezApp {
 
     pub places: Vec<fs_ops::Place>,
     pub volumes: Vec<fs_ops::Volume>,
+    pub network_locations: Vec<fs_ops::NetworkLocation>,
     pub active_tag: Option<String>,
 
     // Sizes
@@ -310,6 +311,7 @@ impl FilezApp {
             thumbs: ThumbCache::new(),
             places: fs_ops::places(),
             volumes: fs_ops::volumes(),
+            network_locations: fs_ops::network_locations(),
             active_tag: None,
             dir_sizes: HashMap::new(),
             size_inflight: HashSet::new(),
@@ -1443,6 +1445,7 @@ impl FilezApp {
                 self.thumbs.invalidate_dir(&cwd);
                 self.columns_cache.clear();
                 self.volumes = fs_ops::volumes();
+                self.network_locations = fs_ops::network_locations();
                 self.refresh_all(true);
             }
             Action::RevealPath(path) => {

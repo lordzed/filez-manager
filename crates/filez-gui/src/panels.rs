@@ -16,7 +16,7 @@ use filez_core::util;
 use crate::app::FilezApp;
 use crate::icons::{self, UiIcon};
 use crate::preview_ui;
-use crate::state::Action;
+use crate::state::{Action, ToastKind};
 use crate::theme_map::{alpha, col, mix};
 use crate::util as ui_util;
 use crate::views;
@@ -755,6 +755,45 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                             app.active_tag = if active { None } else { Some(tag.clone()) };
                             app.refresh_active(false);
                         }
+                    }
+                    ui.add_space(6.0);
+                }
+
+                // Mounted network locations (SMB/NFS/SSHFS/GVfs).
+                // These use normal local PathBuf operations only after the OS
+                // mount point is available; no passwords or remote credentials are stored.
+                let network_locations = app.network_locations.clone();
+                if !network_locations.is_empty() {
+                    ui_util::section_title(ui, "Network", &pal);
+                    for location in &network_locations {
+                        let connected = location.mount_point.is_dir();
+                        let status = if connected { "Mounted" } else { "Disconnected" };
+                        let resp = side_item(
+                            ui,
+                            &pal,
+                            UiIcon::Disk,
+                            &location.name,
+                            cwd == location.mount_point,
+                            Some(status),
+                        )
+                        .on_hover_text(format!("{}\nSource: {}\nFilesystem: {}", location.mount_point.to_string_lossy(), location.source, location.fs_type));
+                        if resp.clicked() && connected {
+                            app.act(Action::GoTo(location.mount_point.clone()));
+                        }
+                        resp.context_menu(|ui| {
+                            if ui.button("Open").clicked() {
+                                if connected {
+                                    app.act(Action::GoTo(location.mount_point.clone()));
+                                } else {
+                                    app.push_toast("Network share is disconnected", ToastKind::Info);
+                                }
+                                ui.close_menu();
+                            }
+                            if ui.button("Copy Mount Path").clicked() {
+                                ui.ctx().copy_text(location.mount_point.to_string_lossy().to_string());
+                                ui.close_menu();
+                            }
+                        });
                     }
                     ui.add_space(6.0);
                 }

@@ -83,6 +83,27 @@ impl Volume {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NetworkLocation {
+    pub name: String,
+    pub mount_point: PathBuf,
+    pub fs_type: String,
+    pub source: String,
+}
+
+/// Mounted network filesystems that can be browsed through existing local-path operations.
+pub fn network_locations() -> Vec<NetworkLocation> {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(text) = fs::read_to_string("/proc/mounts") else { return Vec::new() };
+        return linux_network_locations(&text);
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Vec::new()
+    }
+}
+
 /// Mounted filesystems the user can browse, with free space.
 pub fn volumes() -> Vec<Volume> {
     #[cfg(target_os = "linux")]
@@ -212,6 +233,47 @@ fn is_physical_drive(device: &str) -> bool {
 
 /// The whole-disk name for a partition or block device, so partitions of the
 /// root disk can be hidden together.
+#[cfg(any(target_os = "linux", test))]
+fn is_network_fs(fs_type: &str, device: &str, mount_point: &Path) -> bool {
+    let fs_type = fs_type.to_lowercase();
+    let device = device.to_lowercase();
+    let mount = mount_point.to_string_lossy().to_lowercase();
+    matches!(fs_type.as_str(), "cifs" | "smb3" | "nfs" | "nfs4" | "fuse.sshfs" | "sshfs" | "fuse.gvfsd-fuse")
+        || device.contains("//") && !device.starts_with("/")
+        || fs_type.starts_with("fuse") && (mount.contains("gvfs") || mount.contains("sftp") || mount.contains("smb"))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_network_locations(mounts_text: &str) -> Vec<NetworkLocation> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for line in mounts_text.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(source), Some(mount), Some(fs_type)) = (parts.next(), parts.next(), parts.next()) else { continue };
+        let source = unescape_mount_path(source);
+        let mount_point = PathBuf::from(unescape_mount_path(mount));
+        if !is_network_fs(fs_type, &source, &mount_point) || !mount_point.is_dir() {
+            continue;
+        }
+        if !seen.insert(mount_point.clone()) {
+            continue;
+        }
+        let name = mount_point
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| source.clone());
+        out.push(NetworkLocation {
+            name,
+            mount_point,
+            fs_type: fs_type.to_string(),
+            source,
+        });
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.mount_point.cmp(&b.mount_point)));
+    out
+}
+
 #[cfg(any(target_os = "linux", test))]
 fn disk_name_for(device: &str) -> &str {
     let name = device.rsplit('/').next().unwrap_or(device);
@@ -500,6 +562,41 @@ tmpfs /tmp tmpfs rw 0 0
 "#;
         let devices: Vec<String> = linux_drive_mounts(mounts).into_iter().map(|m| m.device).collect();
         assert_eq!(devices, ["/dev/sdb1"]);
+    }
+
+    #[test]
+    fn linux_network_mounts_detect_supported_protocols_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let smb = dir.path().join("SMB");
+        let nfs = dir.path().join("NFS");
+        let ssh = dir.path().join("SSH");
+        fs::create_dir_all(&smb).unwrap();
+        fs::create_dir_all(&nfs).unwrap();
+        fs::create_dir_all(&ssh).unwrap();
+        let mounts = format!(
+            "//server/share {} cifs rw 0 0\nserver:/exports {} nfs4 rw 0 0\nuser@host:/home {} fuse.sshfs rw 0 0\noverlay / overlay rw 0 0\ntmpfs /run tmpfs rw 0 0\n",
+            smb.display(), nfs.display(), ssh.display(),
+        );
+        let found = linux_network_locations(&mounts);
+        assert_eq!(found.len(), 3);
+        assert!(found.iter().any(|v| v.fs_type == "cifs"));
+        assert!(found.iter().any(|v| v.fs_type == "nfs4"));
+        assert!(found.iter().any(|v| v.fs_type == "fuse.sshfs"));
+    }
+
+    #[test]
+    fn linux_network_mounts_reject_local_and_missing_mounts() {
+        let dir = tempfile::tempdir().unwrap();
+        let existing = dir.path().join("share");
+        fs::create_dir_all(&existing).unwrap();
+        let missing = dir.path().join("missing");
+        let mounts = format!(
+            "/dev/sda1 {} ext4 rw 0 0\n//server/share {} cifs rw 0 0\n//server/absent {} cifs rw 0 0\n",
+            existing.display(), existing.display(), missing.display(),
+        );
+        let found = linux_network_locations(&mounts);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].mount_point, existing);
     }
 
     #[test]
