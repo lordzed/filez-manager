@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to FileZ Manager are documented here.
+
+## [0.1.3] - 2026-12-26
+
+### Added
+- Mounted Linux network-location discovery for SMB/CIFS, NFS/NFS4, SSHFS, and GVfs/FUSE shares.
+- Dedicated Network sidebar section with mount status and source/filesystem details.
+- rclone-backed cloud account foundation with optional remote detection.
+- Settings and sidebar controls for cloud account connect, open, disconnect, and removal.
+- Persistent custom Places folders and sidebar entries.
+- Persistent macOS-style color tags with sidebar filtering and colored entry dots.
+- Physical mouse Back/Forward navigation support.
+
+### Fixed
+- Linux Volumes filtering now excludes root, system, pseudo, loop, and optical mounts.
+- Mouse selection in List and Icons views.
+- Refresh toolbar icon geometry.
+- Raster image preview thumbnail polling for PNG, JPEG, GIF, WebP, BMP, ICO, and TIFF files.
+- Tagged Place and custom-place sidebar rendering.
+
+### Security
+- Cloud authentication secrets remain in rclone configuration rather than FileZ preferences.
+- Network locations do not store passwords or remote credentials.
+
+## [0.1.2] - 2026-12-26
+
+### Added
+- Persistent custom Places folders.
+- Persistent color tags and tagged sidebar filtering.
+- Physical mouse Back/Forward navigation support.
+
+### Fixed
+- Sidebar tag visibility and tagged-item indicators.
+
+## [0.1.1] - 2026-12-26
+
+### Added
+- rclone cloud account foundation.
+- Mounted network share support.
+
+### Fixed
+- Linux volume filtering.
+- Mouse file selection.
+- Refresh button icon rendering.
+- PNG/JPG/JPEG and raster image previews.
+
+## [0.1.0] - 2026-12-26
+
+### Added
+- Native Rust Linux file manager with file, folder, tab, dual-pane, search, preview, archive, and trash workflows.
+- Windows and Linux release packaging.
+- AppImage build and Windows portable zip.
