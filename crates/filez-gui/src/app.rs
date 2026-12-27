@@ -1002,7 +1002,7 @@ impl FilezApp {
                 note,
                 from_cut,
             });
-        } else if self.enqueue_transfer(kind, sources, dest.to_path_buf(), verify, ConflictChoice::Replace) && from_cut {
+        } else if self.enqueue_transfer(kind, sources, dest.to_path_buf(), verify, ConflictChoice::KeepBoth) && from_cut {
             self.clipboard = None;
         }
     }
