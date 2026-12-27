@@ -2,6 +2,7 @@
 //! conflict policies and undo metadata.
 
 use crate::history::{MovePair, UndoAction};
+use crate::trash::TrashStore;
 use crate::util::{human_size, now_unix, split_ext};
 use crossbeam_channel as _;
 use serde::{Deserialize, Serialize};
@@ -288,6 +289,11 @@ impl Default for TransferManager {
 
 impl TransferManager {
     pub fn new() -> Self {
+        Self::with_trash(default_trash())
+    }
+
+    /// A queue that sends replaced items to `trash`.
+    pub fn with_trash(trash: TrashStore) -> Self {
         let shared = Arc::new((
             Mutex::new(Shared { jobs: Vec::new(), queue: VecDeque::new(), controls: HashMap::new(), shutdown: false }),
             Condvar::new(),
@@ -295,7 +301,7 @@ impl TransferManager {
         let worker_shared = shared.clone();
         let worker = std::thread::Builder::new()
             .name("filez-transfers".into())
-            .spawn(move || worker_loop(worker_shared))
+            .spawn(move || worker_loop(worker_shared, trash))
             .ok();
         Self { shared, worker, next_id: AtomicU64::new(1) }
     }
@@ -475,7 +481,18 @@ impl Drop for TransferManager {
     }
 }
 
-fn worker_loop(shared: Arc<(Mutex<Shared>, Condvar)>) {
+#[cfg(not(test))]
+fn default_trash() -> TrashStore {
+    TrashStore::default_store()
+}
+
+/// Unit tests must never write into the developer's real Trash.
+#[cfg(test)]
+fn default_trash() -> TrashStore {
+    TrashStore::new(std::env::temp_dir().join(format!("filez-test-trash-{}", std::process::id())))
+}
+
+fn worker_loop(shared: Arc<(Mutex<Shared>, Condvar)>, trash: TrashStore) {
     let (lock, cv) = &*shared;
     loop {
         let next = {
@@ -491,11 +508,12 @@ fn worker_loop(shared: Arc<(Mutex<Shared>, Condvar)>) {
             }
         };
         let (job, ctl) = next;
-        execute_job(job, ctl);
+        execute_job(job, ctl, trash.clone());
     }
 }
 
 struct ExecCtx {
+    trash: TrashStore,
     job: Arc<Mutex<TransferJob>>,
     ctl: Arc<JobControl>,
     kind: TransferKind,
@@ -622,18 +640,52 @@ fn temp_path_near(dst: &Path) -> PathBuf {
     }
 }
 
-fn remove_existing(path: &Path) -> io::Result<()> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) => {
-            if meta.is_dir() && !meta.file_type().is_symlink() {
-                fs::remove_dir_all(path)
-            } else {
-                fs::remove_file(path)
-            }
+/// True when both paths name the same item on disk, even through a symlinked
+/// parent folder. A symlink and its target are different items.
+fn same_entry(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (fs::symlink_metadata(a), fs::symlink_metadata(b)) {
+            (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
+            _ => false,
         }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(err),
     }
+    #[cfg(not(unix))]
+    {
+        match (fs::canonicalize(a), fs::canonicalize(b)) {
+            (Ok(x), Ok(y)) => x == y,
+            _ => false,
+        }
+    }
+}
+
+/// True when `path` sits under the real folder `dir`, following symlinked parents.
+fn is_inside(path: &Path, dir: &Path) -> bool {
+    if !fs::symlink_metadata(dir).map(|m| m.is_dir()).unwrap_or(false) {
+        return false;
+    }
+    let Some(parent) = path.parent() else { return false };
+    match (fs::canonicalize(parent), fs::canonicalize(dir)) {
+        (Ok(parent), Ok(dir)) => parent.starts_with(dir),
+        _ => false,
+    }
+}
+
+/// Make way for `src` at `dst` by moving what is there to the Trash. Refuses
+/// unless the user chose Replace.
+fn trash_replaced(ctx: &ExecCtx, src: &Path, dst: &Path) -> io::Result<()> {
+    if !lexists(dst) {
+        return Ok(());
+    }
+    if ctx.conflict != ConflictChoice::Replace {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "An item appeared at the destination"));
+    }
+    if is_inside(src, dst) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Cannot replace a folder that contains the source"));
+    }
+    ctx.trash.trash(dst)?;
+    Ok(())
 }
 
 /// Copy a regular file via a temp sibling, updating progress. The destination
@@ -668,9 +720,7 @@ fn copy_file_via_temp(ctx: &mut ExecCtx, src: &Path, dst: &Path) -> io::Result<(
         if !ctx.checkpoint() {
             return Err(cancelled_error());
         }
-        if lexists(dst) {
-            remove_existing(dst)?;
-        }
+        trash_replaced(ctx, src, dst)?;
         fs::rename(&temp, dst)?;
         Ok(())
     })();
@@ -744,6 +794,17 @@ fn copy_entry(ctx: &mut ExecCtx, src: &Path, dst: &Path, record_undo: bool) -> i
     let src_is_link = src_meta.file_type().is_symlink();
     let src_is_dir = src_meta.is_dir() && !src_is_link;
 
+    if same_entry(src, &target) {
+        skip_progress(ctx, src);
+        ctx.error(format!("{}: source and destination are the same item", src.display()));
+        return Ok(());
+    }
+    if src_is_dir && is_inside(&target, src) {
+        skip_progress(ctx, src);
+        ctx.error(format!("{}: cannot place a folder inside itself", src.display()));
+        return Ok(());
+    }
+
     if src_is_dir {
         ctx.set_current(&name);
         let target_existed = lexists(&target);
@@ -767,14 +828,14 @@ fn copy_entry(ctx: &mut ExecCtx, src: &Path, dst: &Path, record_undo: bool) -> i
             .map(|m| m.is_dir() && !m.file_type().is_symlink())
             .unwrap_or(false);
         if target_existed && !dst_is_dir {
-            remove_existing(&target)?;
+            trash_replaced(ctx, src, &target)?;
         }
         let created_new = !target_existed || !dst_is_dir;
         if created_new {
             fs::create_dir_all(&target)?;
             match ctx.kind {
                 TransferKind::Copy => {
-                    if record_undo {
+                    if record_undo && !target_existed {
                         ctx.record_created(&target);
                     }
                 }
@@ -818,11 +879,11 @@ fn copy_entry(ctx: &mut ExecCtx, src: &Path, dst: &Path, record_undo: bool) -> i
             }
         }
         if existed {
-            remove_existing(&target)?;
+            trash_replaced(ctx, src, &target)?;
         }
         if ctx.kind == TransferKind::Copy {
             copy_symlink(src, &target)?;
-            if record_undo {
+            if record_undo && !existed {
                 ctx.record_created(&target);
             }
             ctx.add_files(1);
@@ -839,7 +900,7 @@ fn copy_entry(ctx: &mut ExecCtx, src: &Path, dst: &Path, record_undo: bool) -> i
     let size = src_meta.len();
     if ctx.kind == TransferKind::Copy {
         copy_file_via_temp(ctx, src, &target)?;
-        if record_undo {
+        if record_undo && !existed {
             ctx.record_created(&target);
         }
         ctx.add_files(1);
@@ -903,7 +964,7 @@ fn copy_dir_children(ctx: &mut ExecCtx, src_dir: &Path, dst_dir: &Path, record_u
     Ok(())
 }
 
-fn execute_job(job: Arc<Mutex<TransferJob>>, ctl: Arc<JobControl>) {
+fn execute_job(job: Arc<Mutex<TransferJob>>, ctl: Arc<JobControl>, trash: TrashStore) {
     let (kind, sources, destinations, conflict, verify, dest_dir) = {
         let mut j = match job.lock() {
             Ok(j) => j,
@@ -921,6 +982,7 @@ fn execute_job(job: Arc<Mutex<TransferJob>>, ctl: Arc<JobControl>) {
     };
 
     let mut ctx = ExecCtx {
+        trash,
         job: job.clone(),
         ctl: ctl.clone(),
         kind,
@@ -1303,6 +1365,95 @@ mod tests {
         let job = wait_terminal(&manager, id);
         assert!(matches!(job.state, TransferState::Failed(_)));
         assert!(manager.take_undo(id).is_none());
+    }
+
+    #[test]
+    fn replacing_an_item_with_itself_keeps_it_and_records_no_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        let folder = dir.path().join("folder");
+        fs::write(&file, "alpha").unwrap();
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("b.txt"), "beta").unwrap();
+
+        let manager = TransferManager::with_trash(TrashStore::new(dir.path().join("Trash")));
+        for kind in [TransferKind::Copy, TransferKind::Move] {
+            let id = manager.enqueue(spec(kind, &[&file, &folder], dir.path(), ConflictChoice::Replace));
+            let job = wait_terminal(&manager, id);
+            assert!(matches!(job.state, TransferState::Failed(_)), "{:?}", job.state);
+            assert!(manager.take_undo(id).is_none());
+            assert_eq!(fs::read_to_string(&file).unwrap(), "alpha");
+            assert_eq!(fs::read_to_string(folder.join("b.txt")).unwrap(), "beta");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_destinations_cannot_destroy_or_recurse() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        fs::create_dir_all(real.join("folder")).unwrap();
+        fs::write(real.join("a.txt"), "alpha").unwrap();
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        let inner_alias = dir.path().join("inner");
+        std::os::unix::fs::symlink(real.join("folder"), &inner_alias).unwrap();
+
+        let manager = TransferManager::with_trash(TrashStore::new(dir.path().join("Trash")));
+        let id = manager.enqueue(spec(TransferKind::Move, &[&real.join("a.txt")], &alias, ConflictChoice::Replace));
+        wait_terminal(&manager, id);
+        assert_eq!(fs::read_to_string(real.join("a.txt")).unwrap(), "alpha");
+
+        let id = manager.enqueue(spec(TransferKind::Copy, &[&real.join("folder")], &inner_alias, ConflictChoice::Replace));
+        let job = wait_terminal(&manager, id);
+        assert!(matches!(job.state, TransferState::Failed(_)), "{:?}", job.state);
+        assert!(!real.join("folder/folder").exists());
+    }
+
+    #[test]
+    fn replaced_items_go_to_trash_and_are_not_undone_as_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        let dest = dir.path().join("dest");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(dest.join("b")).unwrap();
+        fs::write(src.join("a"), "new").unwrap();
+        fs::write(src.join("b"), "file").unwrap();
+        fs::write(dest.join("a"), "old").unwrap();
+        fs::write(dest.join("b/keep.txt"), "keep").unwrap();
+
+        let trash = TrashStore::new(dir.path().join("Trash"));
+        let manager = TransferManager::with_trash(trash.clone());
+        let id = manager.enqueue(spec(TransferKind::Copy, &[&src.join("a"), &src.join("b")], &dest, ConflictChoice::Replace));
+        let job = wait_terminal(&manager, id);
+        assert_eq!(job.state, TransferState::Completed, "{:?}", job.errors);
+        assert!(manager.take_undo(id).is_none());
+
+        let items = trash.list();
+        assert_eq!(items.len(), 2);
+        for item in items {
+            trash.restore(&item.id).unwrap();
+        }
+        // The originals come back beside the replacements under numbered names.
+        assert_eq!(fs::read_dir(&dest).unwrap().count(), 4);
+    }
+
+    #[test]
+    fn keep_both_protects_a_file_that_appears_after_queueing() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.txt");
+        let dest = dir.path().join("dest");
+        fs::create_dir_all(&dest).unwrap();
+        fs::write(&src, "new").unwrap();
+
+        let manager = TransferManager::new();
+        let id = manager.enqueue_paused(spec(TransferKind::Copy, &[&src], &dest, ConflictChoice::KeepBoth));
+        fs::write(dest.join("a.txt"), "late").unwrap();
+        manager.resume(id);
+        let job = wait_terminal(&manager, id);
+        assert_eq!(job.state, TransferState::Completed, "{:?}", job.errors);
+        assert_eq!(fs::read_to_string(dest.join("a.txt")).unwrap(), "late");
+        assert_eq!(fs::read_dir(&dest).unwrap().count(), 2);
     }
 
     #[test]
