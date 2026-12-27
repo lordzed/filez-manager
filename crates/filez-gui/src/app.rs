@@ -109,6 +109,9 @@ pub struct FilezApp {
     pub volumes: Vec<fs_ops::Volume>,
     pub network_locations: Vec<fs_ops::NetworkLocation>,
     pub cloud_mounts: filez_core::cloud::RcloneMountManager,
+    pub update_status: Option<Result<Option<filez_core::updater::UpdateInfo>, String>>,
+    pub update_downloading: bool,
+    pub lasso: Option<(usize, usize, egui::Pos2, egui::Pos2)>,
     pub active_tag: Option<String>,
 
     // Sizes
@@ -315,6 +318,9 @@ impl FilezApp {
             volumes: fs_ops::volumes(),
             network_locations: fs_ops::network_locations(),
             cloud_mounts: filez_core::cloud::RcloneMountManager::default(),
+            update_status: None,
+            update_downloading: false,
+            lasso: None,
             active_tag: None,
             dir_sizes: HashMap::new(),
             size_inflight: HashSet::new(),
@@ -724,6 +730,30 @@ impl FilezApp {
 
     pub fn disconnect_cloud_account(&mut self, account: &filez_core::prefs::CloudAccount) -> io::Result<()> {
         self.cloud_mounts.disconnect(&account.remote_name)
+    }
+
+    pub fn check_for_updates(&mut self) {
+        let tx = self.bg_tx.clone();
+        let current = filez_core::updater::running_appimage()
+            .map(|_| env!("CARGO_PKG_VERSION").to_string())
+            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+        self.update_status = Some(Err("Checking…".to_string()));
+        let _ = thread::Builder::new().name("filez-update-check".into()).spawn(move || {
+            let result = filez_core::updater::check_for_update(&current);
+            let _ = tx.send(BgResult::UpdateCheck { result });
+        });
+    }
+
+    pub fn download_update(&mut self, info: filez_core::updater::UpdateInfo) {
+        let tx = self.bg_tx.clone();
+        self.update_downloading = true;
+        let _ = thread::Builder::new().name("filez-update-download".into()).spawn(move || {
+            let cache = dirs::cache_dir().unwrap_or_else(|| std::env::temp_dir()).join("filez-manager");
+            let destination = cache.join(format!("filez-manager-{}.AppImage", info.latest));
+            let result = filez_core::updater::download_appimage(&info, &destination)
+                .map(|_| destination);
+            let _ = tx.send(BgResult::UpdateDownload { result });
+        });
     }
 
     pub fn resolved_for_tab(&self, pane: usize, idx: usize) -> filez_core::prefs::ResolvedView {
@@ -2128,6 +2158,21 @@ impl FilezApp {
                         }
                     }
                 },
+                BgResult::UpdateCheck { result } => {
+                    match &result {
+                        Ok(Some(info)) => self.push_toast(format!("Update available: {}", info.latest), ToastKind::Info),
+                        Ok(None) => self.push_toast("FileZ Manager is up to date", ToastKind::Success),
+                        Err(err) => self.push_toast(err.clone(), ToastKind::Error),
+                    }
+                    self.update_status = Some(result);
+                }
+                BgResult::UpdateDownload { result } => {
+                    self.update_downloading = false;
+                    match result {
+                        Ok(path) => self.push_toast(format!("Downloaded update to {}", path.display()), ToastKind::Success),
+                        Err(err) => self.push_toast(format!("Update download failed: {err}"), ToastKind::Error),
+                    }
+                }
             }
         }
 
@@ -2800,6 +2845,15 @@ impl eframe::App for FilezApp {
             panels::inspector(ctx, self);
         }
         panels::central(ctx, self);
+
+        // OS drag-and-drop from Explorer/Finder/Desktop into the active pane.
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        if !dropped.is_empty() {
+            let pane = self.active_pane;
+            let dest = self.tab_at(pane, self.panes[pane].active).cwd.clone();
+            self.enqueue_transfer(TransferKind::Copy, dropped, dest, false, ConflictChoice::KeepBoth);
+        }
+
         overlays::show(ctx, self);
         self.drain_actions(ctx);
 

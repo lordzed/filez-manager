@@ -4,6 +4,7 @@
 //! tens of thousands of entries still scroll smoothly. Clicking, context menus
 //! and keyboard navigation all funnel through the shared `Action` queue.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
@@ -21,7 +22,7 @@ use filez_core::util;
 use crate::app::FilezApp;
 use crate::icons::{self, UiIcon};
 use crate::preview_ui;
-use crate::state::{Action, ClickMods, PreviewData, ToastKind};
+use crate::state::{Action, ClickMods, InternalDragPayload, PreviewData, ToastKind};
 use crate::theme_map::{alpha, col, mix};
 use crate::thumbs::{bucket_for, BUCKET_SMALL, BUCKET_TILE};
 use crate::util as ui_util;
@@ -445,6 +446,21 @@ fn paint_list_row(
         painter.text(pos2(x_col + 8.0, cy), Align2::LEFT_CENTER, text, FontId::proportional(12.0), fg2);
     }
 
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        let sources = app.panes[pane].tabs.get(tab_idx)
+            .map(|tab| {
+                if tab.selection.is_empty() {
+                    vec![entry.path.clone()]
+                } else if tab.selection.contains(&entry.path) {
+                    tab.selection.iter().cloned().collect::<Vec<_>>()
+                } else {
+                    vec![entry.path.clone()]
+                }
+            })
+            .unwrap_or_else(|| vec![entry.path.clone()]);
+        resp.dnd_set_drag_payload(InternalDragPayload { sources });
+    }
+
     if resp.double_clicked() {
         open_entry_at(app, pane, tab_idx, idx);
     } else if resp.clicked() {
@@ -505,15 +521,56 @@ fn show_list(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal: 
     // Register the empty-space background *before* the rows: egui gives the
     // most recently added widget priority for pointer input, so adding this
     // after the rows would swallow every click on a file.
-    let bg = ui.interact(ui.max_rect(), ui.id().with(("list-bg", tab_id)), Sense::click());
+    let bg_rect = ui.max_rect();
+    let bg = ui.interact(bg_rect, ui.id().with(("list-bg", tab_id)), Sense::click_and_drag());
+    let mut lasso_row_rects: Vec<(usize, Rect)> = Vec::new();
     area.show_rows(ui, row_h, n, |ui, range| {
         let width = ui.available_width();
         for idx in range {
             let (rect, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
+            lasso_row_rects.push((idx, rect));
             paint_list_row(ui, app, pane, tab_idx, idx, rect, pal, cols);
         }
     });
     // Empty space below the rows still answers right-clicks.
+    if bg.drag_started_by(egui::PointerButton::Primary) {
+        app.active_pane = pane;
+        if let Some(start) = bg.interact_pointer_pos {
+            app.lasso = Some((pane, tab_idx, start, start));
+        }
+    }
+    if bg.dragged_by(egui::PointerButton::Primary) {
+        if let Some(pos) = bg.interact_pointer_pos {
+            if let Some((lasso_pane, lasso_tab, start, _)) = app.lasso {
+                app.lasso = Some((lasso_pane, lasso_tab, start, pos));
+            }
+        }
+    }
+    if let Some((lasso_pane, lasso_tab, start, end)) = app.lasso {
+        if lasso_pane == pane && lasso_tab == tab_idx {
+            let rect = egui::Rect::from_two_pos(start, end);
+            ui.painter().rect_filled(rect, CornerRadius::same(3), alpha(col(pal.accent), 28));
+            ui.painter().rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0, col(pal.accent)), StrokeKind::Inside);
+        }
+    }
+    if bg.drag_stopped() {
+        if let Some((lasso_pane, lasso_tab, start, end)) = app.lasso.take() {
+            if lasso_pane == pane && lasso_tab == tab_idx {
+                let rect = egui::Rect::from_two_pos(start, end);
+                if let Some(tab) = app.panes[pane].tabs.get_mut(tab_idx) {
+                    let mut selected = BTreeSet::new();
+                    for (idx, row_rect) in &lasso_row_rects {
+                        if rect.intersects(*row_rect) {
+                            if let Some(entry) = tab.entries.get(*idx) {
+                                selected.insert(entry.path.clone());
+                            }
+                        }
+                    }
+                    tab.selection = selected;
+                }
+            }
+        }
+    }
     if bg.secondary_clicked() {
         app.active_pane = pane;
     }
@@ -591,7 +648,9 @@ fn show_icons(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal:
     }
     let folder = folder_color(pal);
     // Register empty-space handling before the tiles so tile clicks are on top.
-    let bg = ui.interact(ui.max_rect(), ui.id().with(("icons-bg", tab_id)), Sense::click());
+    let icons_bg_rect = ui.max_rect();
+    let bg = ui.interact(icons_bg_rect, ui.id().with(("icons-bg", tab_id)), Sense::click_and_drag());
+    let mut lasso_tile_rects: Vec<(usize, Rect)> = Vec::new();
     area.show_rows(ui, tile_h, rows, |ui, range| {
         let row_w = ui.available_width().max(1.0);
         let cell_w = row_w / cols as f32;
@@ -606,10 +665,49 @@ fn show_icons(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal:
                     pos2(row_rect.left() + c as f32 * cell_w, row_rect.top()),
                     vec2(cell_w, tile_h),
                 );
+                lasso_tile_rects.push((idx, tile_rect));
                 paint_icon_tile(ui, app, pane, tab_idx, idx, tile_rect, pal, icon_px, folder);
             }
         }
     });
+    if bg.drag_started_by(egui::PointerButton::Primary) {
+        app.active_pane = pane;
+        if let Some(start) = bg.interact_pointer_pos {
+            app.lasso = Some((pane, tab_idx, start, start));
+        }
+    }
+    if bg.dragged_by(egui::PointerButton::Primary) {
+        if let Some(pos) = bg.interact_pointer_pos {
+            if let Some((lasso_pane, lasso_tab, start, _)) = app.lasso {
+                app.lasso = Some((lasso_pane, lasso_tab, start, pos));
+            }
+        }
+    }
+    if let Some((lasso_pane, lasso_tab, start, end)) = app.lasso {
+        if lasso_pane == pane && lasso_tab == tab_idx {
+            let rect = egui::Rect::from_two_pos(start, end);
+            ui.painter().rect_filled(rect, CornerRadius::same(3), alpha(col(pal.accent), 28));
+            ui.painter().rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0, col(pal.accent)), StrokeKind::Inside);
+        }
+    }
+    if bg.drag_stopped() {
+        if let Some((lasso_pane, lasso_tab, start, end)) = app.lasso.take() {
+            if lasso_pane == pane && lasso_tab == tab_idx {
+                let rect = egui::Rect::from_two_pos(start, end);
+                if let Some(tab) = app.panes[pane].tabs.get_mut(tab_idx) {
+                    let mut selected = BTreeSet::new();
+                    for (idx, tile_rect) in &lasso_tile_rects {
+                        if rect.intersects(*tile_rect) {
+                            if let Some(entry) = tab.entries.get(*idx) {
+                                selected.insert(entry.path.clone());
+                            }
+                        }
+                    }
+                    tab.selection = selected;
+                }
+            }
+        }
+    }
     if bg.secondary_clicked() {
         app.active_pane = pane;
     }
@@ -702,6 +800,21 @@ fn paint_icon_tile(
         FontId::proportional(10.5),
         sub_fg,
     );
+
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        let sources = app.panes[pane].tabs.get(tab_idx)
+            .map(|tab| {
+                if tab.selection.is_empty() {
+                    vec![entry.path.clone()]
+                } else if tab.selection.contains(&entry.path) {
+                    tab.selection.iter().cloned().collect::<Vec<_>>()
+                } else {
+                    vec![entry.path.clone()]
+                }
+            })
+            .unwrap_or_else(|| vec![entry.path.clone()]);
+        resp.dnd_set_drag_payload(InternalDragPayload { sources });
+    }
 
     if resp.double_clicked() {
         open_entry_at(app, pane, tab_idx, idx);

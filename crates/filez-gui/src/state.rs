@@ -602,9 +602,16 @@ pub struct SaveSearchDialog {
     pub focus: bool,
 }
 
+#[derive(Clone, Debug)]
+pub struct InternalDragPayload {
+    pub sources: Vec<PathBuf>,
+}
+
 pub enum BgResult {
     Compress { dest: PathBuf, result: Result<PathBuf, String> },
     Extract { archive: PathBuf, result: Result<Vec<PathBuf>, String> },
+    UpdateCheck { result: Result<Option<filez_core::updater::UpdateInfo>, String> },
+    UpdateDownload { result: Result<PathBuf, String> },
 }
 
 pub struct PendingTransfer {

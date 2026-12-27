@@ -41,6 +41,7 @@ pub mod theme;
 pub mod trash;
 pub mod treemap;
 pub mod util;
+pub mod updater;
 
 /// Version reported by the CLI and the About pane.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

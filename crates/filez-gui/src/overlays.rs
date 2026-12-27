@@ -1370,11 +1370,46 @@ fn show_settings(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) -> bool 
                     }
                 });
                 ui.add_space(8.0);
+
+                // ---- About & Updates --------------------------------------
+                ui_util::section_title(ui, "About & Updates", pal);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("FileZ Manager {}", env!("CARGO_PKG_VERSION"))).size(12.5).strong().color(col(pal.text)));
+                    if ui_util::subtle_button(ui, "Open GitLab", pal).clicked() {
+                        let _ = open::that("https://gitlab.com/lzzed07/filez-manager");
+                    }
+                    if ui_util::subtle_button(ui, "Check for Updates", pal).clicked() {
+                        app.check_for_updates();
+                    }
+                });
+
+                match &app.update_status {
+                    Some(Ok(None)) => hint_line(ui, "You are running the latest release.", pal),
+                    Some(Ok(Some(info))) => {
+                        let info = info.clone();
+                        hint_line(ui, &format!("Update available: {}", info.latest), pal);
+                        let downloading = app.update_downloading;
+                        ui.horizontal(|ui| {
+                            if ui_util::subtle_button(ui, "Open Release", pal).clicked() {
+                                let _ = open::that(&info.release_url);
+                            }
+                            if !downloading && ui_util::subtle_button(ui, "Download AppImage", pal).clicked() {
+                                app.download_update(info.clone());
+                            }
+                        });
+                        if downloading {
+                            hint_line(ui, "Downloading AppImage…", pal);
+                        }
+                    }
+                    Some(Err(err)) if err == "Checking…" => hint_line(ui, "Checking GitLab for a newer release…", pal),
+                    Some(Err(err)) => hint_line(ui, err, pal),
+                    None => hint_line(ui, "Updates are available for AppImage builds.", pal),
+                }
+
                 ui.add(
                     egui::Label::new(
                         RichText::new(format!(
-                            "FileZ Manager {} · settings: {} · themes: {}",
-                            env!("CARGO_PKG_VERSION"),
+                            "settings: {} · themes: {}",
                             util::display_path(&app.paths.config_dir),
                             util::display_path(&app.paths.themes_dir()),
                         ))

@@ -7,6 +7,7 @@ use eframe::egui::{
 use std::path::{Component, Path, PathBuf};
 
 use filez_core::fs_ops;
+use filez_core::ops::{ConflictChoice, TransferKind};
 use filez_core::model::{self, FileEntry};
 use filez_core::prefs::ViewMode;
 use filez_core::search::IndexState;
@@ -16,7 +17,7 @@ use filez_core::util;
 use crate::app::FilezApp;
 use crate::icons::{self, UiIcon};
 use crate::preview_ui;
-use crate::state::{Action, ToastKind};
+use crate::state::{Action, InternalDragPayload, ToastKind};
 use crate::theme_map::{alpha, col, mix};
 use crate::util as ui_util;
 use crate::views;
@@ -1367,12 +1368,46 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                     ui.allocate_ui_with_layout(egui::vec2(w, avail.y), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(w);
                         ui.set_height(avail.y);
-                        views::show_pane(ui, app, 0);
+                        let active = app.active_pane == 0;
+                        Frame::new()
+                            .stroke(Stroke::new(if active { 2.0 } else { 1.0 }, if active { col(pal.accent) } else { col(pal.border) }))
+                            .corner_radius(CornerRadius::same(7))
+                            .inner_margin(Margin::same(2))
+                            .show(ui, |ui| {
+                                let resp = ui.allocate_response(ui.available_size(), Sense::click());
+                                if resp.clicked() { app.active_pane = 0; }
+                                let (drop_inner, payload) = ui.dnd_drop_zone::<InternalDragPayload, ()>(Frame::new(), |ui| {
+                                    views::show_pane(ui, app, 0);
+                                });
+                                if let Some(payload) = payload {
+                                    app.active_pane = 0;
+                                    let dest = app.tab_at(0, app.panes[0].active).cwd.clone();
+                                    app.enqueue_transfer(TransferKind::Copy, payload.sources.clone(), dest, false, ConflictChoice::KeepBoth);
+                                }
+                                let _ = drop_inner;
+                            });
                     });
                     ui.allocate_ui_with_layout(egui::vec2(w, avail.y), Layout::top_down(Align::Min), |ui| {
                         ui.set_width(w);
                         ui.set_height(avail.y);
-                        views::show_pane(ui, app, 1);
+                        let active = app.active_pane == 1;
+                        Frame::new()
+                            .stroke(Stroke::new(if active { 2.0 } else { 1.0 }, if active { col(pal.accent) } else { col(pal.border) }))
+                            .corner_radius(CornerRadius::same(7))
+                            .inner_margin(Margin::same(2))
+                            .show(ui, |ui| {
+                                let resp = ui.allocate_response(ui.available_size(), Sense::click());
+                                if resp.clicked() { app.active_pane = 1; }
+                                let (drop_inner, payload) = ui.dnd_drop_zone::<InternalDragPayload, ()>(Frame::new(), |ui| {
+                                    views::show_pane(ui, app, 1);
+                                });
+                                if let Some(payload) = payload {
+                                    app.active_pane = 1;
+                                    let dest = app.tab_at(1, app.panes[1].active).cwd.clone();
+                                    app.enqueue_transfer(TransferKind::Copy, payload.sources.clone(), dest, false, ConflictChoice::KeepBoth);
+                                }
+                                let _ = drop_inner;
+                            });
                     });
                 });
             } else {
