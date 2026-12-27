@@ -2,6 +2,17 @@
 
 All notable changes to FileZ Manager are documented here.
 
+## [0.1.4] - 2026-12-27
+
+### Added
+- AppImage lasso selection and drag-and-drop mouse support.
+- Dual-pane active panel highlighting.
+- Settings About & Updates panel with GitLab link and AppImage update checking.
+
+### Fixed
+- Safe transfer replace behavior, including undo/data-loss protection and Keep Both defaults.
+- Linux-only release builds now publish a stable direct-update filename: `filez.v<VERSION>-linux-x86_64.AppImage`.
+
 ## [0.1.3] - 2026-12-26
 
 ### Added

@@ -886,7 +886,7 @@ dependencies = [
 
 [[package]]
 name = "filez-core"
-version = "0.1.0"
+version = "0.1.4"
 dependencies = [
  "chrono",
  "crossbeam-channel",
@@ -909,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "filez-gui"
-version = "0.1.0"
+version = "0.1.4"
 dependencies = [
  "chrono",
  "crossbeam-channel",
@@ -929,7 +929,7 @@ dependencies = [
 
 [[package]]
 name = "filez-manager"
-version = "0.1.0"
+version = "0.1.4"
 dependencies = [
  "clap",
  "filez-core",
