@@ -1942,7 +1942,7 @@ impl FilezApp {
                     self.overlay = Some(Overlay::Palette(PaletteState::new()));
                 }
             }
-            Action::OpenSettings => self.overlay = Some(Overlay::Settings),
+            Action::OpenSettings => self.overlay = Some(Overlay::Settings(SettingsTab::default())),
             Action::OpenShortcuts => self.overlay = Some(Overlay::Shortcuts),
             Action::OpenQueue => self.overlay = Some(Overlay::Queue),
             Action::OpenHistory => self.overlay = Some(Overlay::History),

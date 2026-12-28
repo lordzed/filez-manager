@@ -53,7 +53,7 @@ pub fn show(ctx: &Context, app: &mut FilezApp) {
     if let Some(mut ov) = app.overlay.take() {
         let keep = match &mut ov {
             Overlay::Palette(st) => show_palette(ctx, app, st, &pal),
-            Overlay::Settings => show_settings(ctx, app, &pal),
+            Overlay::Settings(tab) => show_settings(ctx, app, tab, &pal),
             Overlay::Shortcuts => show_shortcuts(ctx, app, &pal),
             Overlay::Queue => show_queue(ctx, app, &pal),
             Overlay::History => show_history(ctx, app, &pal),
@@ -948,15 +948,45 @@ fn show_palette(ctx: &Context, app: &mut FilezApp, st: &mut PaletteState, pal: &
 // Settings
 // ---------------------------------------------------------------------------
 
-fn show_settings(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) -> bool {
+fn settings_tab_bar(ui: &mut Ui, current: SettingsTab, pal: &ThemePalette) -> Option<SettingsTab> {
+    let mut picked = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for tab in SettingsTab::ALL {
+            let selected = tab == current;
+            let fg = if selected { col(pal.accent_text) } else { col(pal.text) };
+            let btn = egui::Button::new(RichText::new(tab.label()).size(12.0).color(fg))
+                .fill(if selected { col(pal.accent) } else { col(pal.chrome) })
+                .stroke(if selected {
+                    Stroke::new(1.0_f32, col(pal.accent))
+                } else {
+                    Stroke::new(1.0_f32, col(pal.border))
+                })
+                .corner_radius(CornerRadius::same(7))
+                .min_size(vec2(0.0, 28.0));
+            if ui.add(btn).clicked() && !selected {
+                picked = Some(tab);
+            }
+        }
+    });
+    picked
+}
+
+fn show_settings(ctx: &Context, app: &mut FilezApp, tab: &mut SettingsTab, pal: &ThemePalette) -> bool {
     let mut close = false;
     let screen = ctx.screen_rect();
-    let body_h = (screen.height() - 230.0).clamp(240.0, 600.0);
+    let body_h = (screen.height() - 275.0).clamp(220.0, 560.0);
 
-    let (closed, _enter) = modal_shell(ctx, "filez-settings", pal, 820.0, |ui| {
-        overlay_title(ui, "Settings", "Appearance, view defaults, workspaces and maintenance", pal, &mut close);
+    let (closed, _enter) = modal_shell(ctx, "filez-settings", pal, 860.0, |ui| {
+        overlay_title(ui, "Settings", "Appearance, folders, workspaces, cloud accounts, storage and updates", pal, &mut close);
         ui.add_space(2.0);
         hline(ui, pal);
+        if let Some(picked) = settings_tab_bar(ui, *tab, pal) {
+            *tab = picked;
+        }
+        ui.add_space(2.0);
+        small_label(ui, tab.description(), pal);
+        ui.add_space(4.0);
 
         ScrollArea::vertical()
             .id_salt("settings-scroll")
@@ -965,425 +995,428 @@ fn show_settings(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) -> bool 
             .show(ui, |ui| {
                 ui.set_width((ui.available_width() - 8.0).max(200.0));
 
-                // ---- Appearance -------------------------------------------
-                ui_util::section_title(ui, "Appearance", pal);
-                ui.horizontal(|ui| {
-                    small_label(ui, "Mode", pal);
-                    if let Some(a) = segmented(ui, app.prefs.appearance, &AppearancePref::ALL, |a| a.label(), pal) {
-                        app.prefs.appearance = a;
-                        app.save_prefs();
-                    }
-                });
-                ui.add_space(6.0);
-                small_label(ui, "Theme", pal);
-                ui.add_space(4.0);
-                let dark = app.prefs.appearance.is_dark(app.system_dark);
-                let current_theme = app.prefs.theme.clone();
-                let mut chosen_theme: Option<String> = None;
-                let mut items: Vec<(String, String, String)> = Vec::with_capacity(app.catalog.len() + 1);
-                items.push(("system".to_string(), "System".to_string(), "Follows the desktop palette".to_string()));
-                for t in &app.catalog {
-                    items.push((t.id.clone(), t.name.clone(), t.comment.clone()));
-                }
-                let avail = ui.available_width().max(200.0);
-                let gap = 8.0_f32;
-                let cols = (((avail + gap) / (250.0 + gap)).floor() as usize).max(1);
-                let card_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).max(120.0);
-                let mut idx = 0usize;
-                while idx < items.len() {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        for _ in 0..cols {
-                            if idx >= items.len() {
-                                break;
-                            }
-                            let (id, name, comment) = &items[idx];
-                            idx += 1;
-                            let (rect, resp) = ui.allocate_exact_size(vec2(card_w, 50.0), Sense::click());
-                            let p = ui.painter();
-                            let sel = *id == current_theme;
-                            if sel {
-                                p.rect_filled(rect, CornerRadius::same(8), alpha(col(pal.accent), 28));
-                            } else if resp.hovered() {
-                                p.rect_filled(rect, CornerRadius::same(8), col(pal.hover));
-                            }
-                            p.rect_stroke(
-                                rect,
-                                CornerRadius::same(8),
-                                Stroke::new(if sel { 1.6 } else { 1.0_f32 }, if sel { col(pal.accent) } else { col(pal.border) }),
-                                StrokeKind::Inside,
-                            );
-                            let preview = theme::resolve(id.as_str(), &app.catalog, dark);
-                            let sw = egui::Rect::from_min_size(rect.min + vec2(9.0, 9.0), vec2(32.0, 32.0));
-                            p.rect_filled(sw, CornerRadius::same(6), col(preview.preview));
-                            p.rect_filled(
-                                egui::Rect::from_min_size(egui::pos2(sw.left() + 0.0, sw.top() + 17.0), vec2(32.0, 5.0)),
-                                CornerRadius::ZERO,
-                                col(preview.sidebar),
-                            );
-                            p.rect_filled(
-                                egui::Rect::from_min_size(egui::pos2(sw.left() + 4.0, sw.top() + 24.0), vec2(22.0, 4.0)),
-                                CornerRadius::same(2),
-                                col(preview.accent),
-                            );
-                            p.rect_filled(
-                                egui::Rect::from_min_size(egui::pos2(sw.left() + 17.0, sw.top() + 3.0), vec2(11.0, 3.0)),
-                                CornerRadius::same(2),
-                                col(preview.text),
-                            );
-                            p.rect_stroke(sw, CornerRadius::same(6), Stroke::new(1.0_f32, alpha(col(pal.text), 45)), StrokeKind::Inside);
-                            let tx = sw.right() + 9.0;
-                            let room = (rect.right() - tx - 24.0).max(24.0);
-                            p.text(
-                                egui::pos2(tx, rect.top() + 18.0),
-                                Align2::LEFT_CENTER,
-                                ui_util::fit_px(name, room, 6.9),
-                                FontId::proportional(12.5),
-                                col(pal.text),
-                            );
-                            let sub = if comment.is_empty() { "Theme" } else { comment.as_str() };
-                            p.text(
-                                egui::pos2(tx, rect.top() + 33.0),
-                                Align2::LEFT_CENTER,
-                                ui_util::fit_px(sub, room, 5.8),
-                                FontId::proportional(10.5),
-                                col(pal.text_secondary),
-                            );
-                            if sel {
-                                let cr = egui::Rect::from_center_size(egui::pos2(rect.right() - 15.0, rect.center().y), vec2(14.0, 14.0));
-                                icons::ui_icon(p, cr, UiIcon::Check, col(pal.accent));
-                            }
-                            if resp.clicked() && !sel {
-                                chosen_theme = Some(id.clone());
-                            }
-                        }
-                    });
-                    ui.add_space(6.0);
-                }
-                if let Some(id) = chosen_theme {
-                    app.act(Action::SetTheme(id));
-                }
-                ui.horizontal(|ui| {
-                    if ui_util::subtle_button(ui, "Reload Themes", pal).clicked() {
-                        app.act(Action::ReloadThemes);
-                    }
-                    hint_line(ui, "Drop JSON themes into the themes folder, then reload.", pal);
-                });
-
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    small_label(ui, "Text size", pal);
-                    if ui_util::subtle_button(ui, "Smaller", pal).clicked() {
-                        app.prefs.font_scale = (app.prefs.font_scale - 0.06).clamp(0.8, 1.4);
-                        app.save_prefs();
-                    }
-                    ui.label(
-                        RichText::new(format!("{:.0}%", app.prefs.font_scale * 100.0))
-                            .size(12.0)
-                            .color(col(pal.text)),
-                    );
-                    if ui_util::subtle_button(ui, "Larger", pal).clicked() {
-                        app.prefs.font_scale = (app.prefs.font_scale + 0.06).clamp(0.8, 1.4);
-                        app.save_prefs();
-                    }
-                    if ui_util::subtle_button(ui, "Reset", pal).clicked() {
-                        app.prefs.font_scale = 1.0;
-                        app.save_prefs();
-                    }
-                });
-
-                // ---- Folders & views --------------------------------------
-                ui_util::section_title(ui, "Folders & Views", pal);
-                ui.horizontal(|ui| {
-                    small_label(ui, "Default view", pal);
-                    if let Some(v) = segmented(ui, app.prefs.view, &ViewMode::ALL, |v| v.label(), pal) {
-                        app.prefs.view = v;
-                        app.save_prefs();
-                    }
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    small_label(ui, "Row density", pal);
-                    if let Some(d) = segmented(ui, app.prefs.row_density, &RowDensity::ALL, |d| d.label(), pal) {
-                        app.prefs.row_density = d;
-                        app.save_prefs();
-                    }
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    small_label(ui, "Icon size", pal);
-                    let resp = ui.add(egui::Slider::new(&mut app.prefs.icon_size, 48..=256).suffix(" px"));
-                    if resp.changed() {
-                        app.prefs.icon_size = app.prefs.icon_size.clamp(48, 256);
-                        app.save_prefs();
-                    }
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    small_label(ui, "Default sort", pal);
-                    let mut key = app.prefs.default_sort.key;
-                    egui::ComboBox::from_id_salt("settings-sort-key")
-                        .selected_text(key.label())
-                        .width(160.0)
-                        .show_ui(ui, |ui| {
-                            for k in SortKey::ALL {
-                                if k != SortKey::Relevance {
-                                    ui.selectable_value(&mut key, k, k.label());
-                                }
+                match *tab {
+                    SettingsTab::Appearance => {
+                        // ---- Appearance -------------------------------------------
+                        ui.horizontal(|ui| {
+                            small_label(ui, "Mode", pal);
+                            if let Some(a) = segmented(ui, app.prefs.appearance, &AppearancePref::ALL, |a| a.label(), pal) {
+                                app.prefs.appearance = a;
+                                app.save_prefs();
                             }
                         });
-                    let mut desc = app.prefs.default_sort.descending;
-                    let mut changed = false;
-                    if key != app.prefs.default_sort.key {
-                        app.prefs.default_sort.key = key;
-                        changed = true;
-                    }
-                    if ui.checkbox(&mut desc, RichText::new("Descending").size(12.0).color(col(pal.text))).changed() {
-                        app.prefs.default_sort.descending = desc;
-                        changed = true;
-                    }
-                    if changed {
-                        app.save_prefs();
-                        for p in 0..2 {
-                            for t in 0..app.panes[p].tabs.len() {
-                                app.resort_tab(p, t);
-                            }
-                        }
-                    }
-                });
-                ui.add_space(6.0);
-                if check_row(ui, app.prefs.hidden_files, "Show hidden files", "Dotfiles and hidden folders", pal) {
-                    app.act(Action::ToggleHidden);
-                }
-                if check_row(ui, app.prefs.folder_sizes, "Measure folder sizes", "Totals folders in the background", pal) {
-                    app.act(Action::ToggleFolderSizes);
-                }
-                if check_row(ui, app.prefs.folders_first, "Keep folders on top", "Sort folders before files", pal) {
-                    app.prefs.folders_first = !app.prefs.folders_first;
-                    app.prefs.default_sort.folders_first = app.prefs.folders_first;
-                    app.save_prefs();
-                    for p in 0..2 {
-                        for t in 0..app.panes[p].tabs.len() {
-                            app.resort_tab(p, t);
-                        }
-                    }
-                }
-                if check_row(ui, app.prefs.verify_copies, "Verify copies", "Re-read written files after copying", pal) {
-                    app.act(Action::ToggleVerify);
-                }
-                if check_row(ui, app.prefs.show_git, "Show git badges", "Mark changed files in repositories", pal) {
-                    app.act(Action::ToggleGit);
-                }
-
-                // ---- Workspaces -------------------------------------------
-                ui_util::section_title(ui, "Workspaces", pal);
-                let workspaces = app.prefs.workspaces.clone();
-                ui.horizontal(|ui| {
-                    if ui_util::subtle_button(ui, "Save Current Workspace", pal).clicked() {
-                        app.act(Action::SaveWorkspace);
-                    }
-                    hint_line(ui, "Captures open tabs, active tab and dual-pane state.", pal);
-                });
-                ui.add_space(4.0);
-                if workspaces.is_empty() {
-                    hint_line(ui, "No saved workspaces yet.", pal);
-                } else {
-                    for (i, ws) in workspaces.iter().enumerate() {
-                        Frame::new()
-                            .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
-                            .stroke(Stroke::new(1.0_f32, col(pal.border)))
-                            .corner_radius(CornerRadius::same(7))
-                            .inner_margin(Margin::symmetric(10, 6))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.vertical(|ui| {
-                                        ui.label(RichText::new(&ws.name).size(12.5).strong().color(col(pal.text)));
-                                        let first = ws.tabs.first().map(|p| util::display_path(p)).unwrap_or_default();
-                                        let meta = format!(
-                                            "{} tab{} · {}{}",
-                                            ws.tabs.len(),
-                                            if ws.tabs.len() == 1 { "" } else { "s" },
-                                            first,
-                                            if ws.dual_pane { " · dual pane" } else { "" },
-                                        );
-                                        ui.add(egui::Label::new(RichText::new(meta).size(10.5).color(col(pal.text_tertiary))).truncate());
-                                    });
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if ui_util::subtle_button(ui, "Delete", pal).clicked() {
-                                            app.act(Action::DeleteWorkspace(i));
-                                        }
-                                        if ui_util::subtle_button(ui, "Open", pal).clicked() {
-                                            app.act(Action::OpenWorkspace(i));
-                                        }
-                                    });
-                                });
-                            });
+                        ui.add_space(6.0);
+                        small_label(ui, "Theme", pal);
                         ui.add_space(4.0);
-                    }
-                }
+                        let dark = app.prefs.appearance.is_dark(app.system_dark);
+                        let current_theme = app.prefs.theme.clone();
+                        let mut chosen_theme: Option<String> = None;
+                        let mut items: Vec<(String, String, String)> = Vec::with_capacity(app.catalog.len() + 1);
+                        items.push(("system".to_string(), "System".to_string(), "Follows the desktop palette".to_string()));
+                        for t in &app.catalog {
+                            items.push((t.id.clone(), t.name.clone(), t.comment.clone()));
+                        }
+                        let avail = ui.available_width().max(200.0);
+                        let gap = 8.0_f32;
+                        let cols = (((avail + gap) / (250.0 + gap)).floor() as usize).max(1);
+                        let card_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).max(120.0);
+                        let mut idx = 0usize;
+                        while idx < items.len() {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = gap;
+                                for _ in 0..cols {
+                                    if idx >= items.len() {
+                                        break;
+                                    }
+                                    let (id, name, comment) = &items[idx];
+                                    idx += 1;
+                                    let (rect, resp) = ui.allocate_exact_size(vec2(card_w, 50.0), Sense::click());
+                                    let p = ui.painter();
+                                    let sel = *id == current_theme;
+                                    if sel {
+                                        p.rect_filled(rect, CornerRadius::same(8), alpha(col(pal.accent), 28));
+                                    } else if resp.hovered() {
+                                        p.rect_filled(rect, CornerRadius::same(8), col(pal.hover));
+                                    }
+                                    p.rect_stroke(
+                                        rect,
+                                        CornerRadius::same(8),
+                                        Stroke::new(if sel { 1.6 } else { 1.0_f32 }, if sel { col(pal.accent) } else { col(pal.border) }),
+                                        StrokeKind::Inside,
+                                    );
+                                    let preview = theme::resolve(id.as_str(), &app.catalog, dark);
+                                    let sw = egui::Rect::from_min_size(rect.min + vec2(9.0, 9.0), vec2(32.0, 32.0));
+                                    p.rect_filled(sw, CornerRadius::same(6), col(preview.preview));
+                                    p.rect_filled(
+                                        egui::Rect::from_min_size(egui::pos2(sw.left() + 0.0, sw.top() + 17.0), vec2(32.0, 5.0)),
+                                        CornerRadius::ZERO,
+                                        col(preview.sidebar),
+                                    );
+                                    p.rect_filled(
+                                        egui::Rect::from_min_size(egui::pos2(sw.left() + 4.0, sw.top() + 24.0), vec2(22.0, 4.0)),
+                                        CornerRadius::same(2),
+                                        col(preview.accent),
+                                    );
+                                    p.rect_filled(
+                                        egui::Rect::from_min_size(egui::pos2(sw.left() + 17.0, sw.top() + 3.0), vec2(11.0, 3.0)),
+                                        CornerRadius::same(2),
+                                        col(preview.text),
+                                    );
+                                    p.rect_stroke(sw, CornerRadius::same(6), Stroke::new(1.0_f32, alpha(col(pal.text), 45)), StrokeKind::Inside);
+                                    let tx = sw.right() + 9.0;
+                                    let room = (rect.right() - tx - 24.0).max(24.0);
+                                    p.text(
+                                        egui::pos2(tx, rect.top() + 18.0),
+                                        Align2::LEFT_CENTER,
+                                        ui_util::fit_px(name, room, 6.9),
+                                        FontId::proportional(12.5),
+                                        col(pal.text),
+                                    );
+                                    let sub = if comment.is_empty() { "Theme" } else { comment.as_str() };
+                                    p.text(
+                                        egui::pos2(tx, rect.top() + 33.0),
+                                        Align2::LEFT_CENTER,
+                                        ui_util::fit_px(sub, room, 5.8),
+                                        FontId::proportional(10.5),
+                                        col(pal.text_secondary),
+                                    );
+                                    if sel {
+                                        let cr = egui::Rect::from_center_size(egui::pos2(rect.right() - 15.0, rect.center().y), vec2(14.0, 14.0));
+                                        icons::ui_icon(p, cr, UiIcon::Check, col(pal.accent));
+                                    }
+                                    if resp.clicked() && !sel {
+                                        chosen_theme = Some(id.clone());
+                                    }
+                                }
+                            });
+                            ui.add_space(6.0);
+                        }
+                        if let Some(id) = chosen_theme {
+                            app.act(Action::SetTheme(id));
+                        }
+                        ui.horizontal(|ui| {
+                            if ui_util::subtle_button(ui, "Reload Themes", pal).clicked() {
+                                app.act(Action::ReloadThemes);
+                            }
+                            hint_line(ui, "Drop JSON themes into the themes folder, then reload.", pal);
+                        });
 
-                // ---- Cloud Accounts ---------------------------------------
-                ui_util::section_title(ui, "Cloud Accounts", pal);
-                if !filez_core::cloud::rclone_available() {
-                    hint_line(ui, "rclone is not installed or is unavailable in PATH.", pal);
-                    hint_line(ui, "Install rclone, configure a remote, then reopen Settings.", pal);
-                } else {
-                    let remotes = filez_core::cloud::configured_remotes().unwrap_or_default();
-                    if remotes.is_empty() {
-                        hint_line(ui, "rclone is available, but no configured remotes were found.", pal);
-                        hint_line(ui, "Run `rclone config` once, then reopen Settings.", pal);
-                    } else {
-                        ui.horizontal_wrapped(|ui| {
-                            for remote in &remotes {
-                                let provider = remote.provider.as_deref().unwrap_or("configured remote");
-                                let already = app.prefs.cloud_accounts.iter().any(|a| a.remote_name == remote.name);
-                                if ui_util::subtle_button(ui, &format!("+ {} ({provider})", remote.name), pal).clicked() && !already {
-                                    let provider_kind = provider.to_lowercase();
-                                    let provider = if provider_kind.contains("google") && provider_kind.contains("drive") {
-                                        "google_drive"
-                                    } else if provider_kind.contains("google") {
-                                        "google_cloud_storage"
-                                    } else if provider_kind.contains("mega") {
-                                        "mega"
-                                    } else if provider_kind.contains("zoho") {
-                                        "zoho_workdrive"
-                                    } else {
-                                        "google_drive"
-                                    };
-                                    let id = format!("cloud-{}", remote.name);
-                                    let account = filez_core::prefs::CloudAccount {
-                                        id,
-                                        display_name: remote.name.clone(),
-                                        provider: provider.into(),
-                                        remote_name: remote.name.clone(),
-                                        root_location: None,
-                                    };
-                                    let _ = app.prefs.upsert_cloud_account(account);
-                                    app.save_prefs();
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            small_label(ui, "Text size", pal);
+                            if ui_util::subtle_button(ui, "Smaller", pal).clicked() {
+                                app.prefs.font_scale = (app.prefs.font_scale - 0.06).clamp(0.8, 1.4);
+                                app.save_prefs();
+                            }
+                            ui.label(
+                                RichText::new(format!("{:.0}%", app.prefs.font_scale * 100.0))
+                                    .size(12.0)
+                                    .color(col(pal.text)),
+                            );
+                            if ui_util::subtle_button(ui, "Larger", pal).clicked() {
+                                app.prefs.font_scale = (app.prefs.font_scale + 0.06).clamp(0.8, 1.4);
+                                app.save_prefs();
+                            }
+                            if ui_util::subtle_button(ui, "Reset", pal).clicked() {
+                                app.prefs.font_scale = 1.0;
+                                app.save_prefs();
+                            }
+                        });
+
+                    }
+                    SettingsTab::FoldersViews => {
+                        ui.horizontal(|ui| {
+                            small_label(ui, "Default view", pal);
+                            if let Some(v) = segmented(ui, app.prefs.view, &ViewMode::ALL, |v| v.label(), pal) {
+                                app.prefs.view = v;
+                                app.save_prefs();
+                            }
+                        });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            small_label(ui, "Row density", pal);
+                            if let Some(d) = segmented(ui, app.prefs.row_density, &RowDensity::ALL, |d| d.label(), pal) {
+                                app.prefs.row_density = d;
+                                app.save_prefs();
+                            }
+                        });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            small_label(ui, "Icon size", pal);
+                            let resp = ui.add(egui::Slider::new(&mut app.prefs.icon_size, 48..=256).suffix(" px"));
+                            if resp.changed() {
+                                app.prefs.icon_size = app.prefs.icon_size.clamp(48, 256);
+                                app.save_prefs();
+                            }
+                        });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            small_label(ui, "Default sort", pal);
+                            let mut key = app.prefs.default_sort.key;
+                            egui::ComboBox::from_id_salt("settings-sort-key")
+                                .selected_text(key.label())
+                                .width(160.0)
+                                .show_ui(ui, |ui| {
+                                    for k in SortKey::ALL {
+                                        if k != SortKey::Relevance {
+                                            ui.selectable_value(&mut key, k, k.label());
+                                        }
+                                    }
+                                });
+                            let mut desc = app.prefs.default_sort.descending;
+                            let mut changed = false;
+                            if key != app.prefs.default_sort.key {
+                                app.prefs.default_sort.key = key;
+                                changed = true;
+                            }
+                            if ui.checkbox(&mut desc, RichText::new("Descending").size(12.0).color(col(pal.text))).changed() {
+                                app.prefs.default_sort.descending = desc;
+                                changed = true;
+                            }
+                            if changed {
+                                app.save_prefs();
+                                for p in 0..2 {
+                                    for t in 0..app.panes[p].tabs.len() {
+                                        app.resort_tab(p, t);
+                                    }
                                 }
                             }
                         });
-                    }
+                        ui.add_space(6.0);
+                        if check_row(ui, app.prefs.hidden_files, "Show hidden files", "Dotfiles and hidden folders", pal) {
+                            app.act(Action::ToggleHidden);
+                        }
+                        if check_row(ui, app.prefs.folder_sizes, "Measure folder sizes", "Totals folders in the background", pal) {
+                            app.act(Action::ToggleFolderSizes);
+                        }
+                        if check_row(ui, app.prefs.folders_first, "Keep folders on top", "Sort folders before files", pal) {
+                            app.prefs.folders_first = !app.prefs.folders_first;
+                            app.prefs.default_sort.folders_first = app.prefs.folders_first;
+                            app.save_prefs();
+                            for p in 0..2 {
+                                for t in 0..app.panes[p].tabs.len() {
+                                    app.resort_tab(p, t);
+                                }
+                            }
+                        }
+                        if check_row(ui, app.prefs.verify_copies, "Verify copies", "Re-read written files after copying", pal) {
+                            app.act(Action::ToggleVerify);
+                        }
+                        if check_row(ui, app.prefs.show_git, "Show git badges", "Mark changed files in repositories", pal) {
+                            app.act(Action::ToggleGit);
+                        }
 
-                    let accounts = app.prefs.cloud_accounts.clone();
-                    if accounts.is_empty() {
-                        hint_line(ui, "No cloud accounts have been added to FileZ yet.", pal);
-                    } else {
-                        for account in accounts {
-                            Frame::new()
-                                .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
-                                .stroke(Stroke::new(1.0_f32, col(pal.border)))
-                                .corner_radius(CornerRadius::same(7))
-                                .inner_margin(Margin::symmetric(10, 6))
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        ui.vertical(|ui| {
-                                            ui.label(RichText::new(&account.display_name).size(12.5).strong().color(col(pal.text)));
-                                            let status = if app.cloud_mounts.is_mounted(&account.remote_name) { "Connected" } else { "Not mounted" };
-                                            ui.label(RichText::new(format!("{} · {} · {}", account.provider, account.remote_name, status)).size(10.5).color(col(pal.text_secondary)));
-                                        });
-                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            if ui_util::subtle_button(ui, "Remove", pal).clicked() {
-                                                let _ = app.disconnect_cloud_account(&account);
-                                                app.prefs.remove_cloud_account(&account.id);
-                                                app.save_prefs();
-                                            }
-                                            if app.cloud_mounts.is_mounted(&account.remote_name) {
-                                                if ui_util::subtle_button(ui, "Disconnect", pal).clicked() {
-                                                    let _ = app.disconnect_cloud_account(&account);
+                    }
+                    SettingsTab::Workspaces => {
+                        let workspaces = app.prefs.workspaces.clone();
+                        ui.horizontal(|ui| {
+                            if ui_util::subtle_button(ui, "Save Current Workspace", pal).clicked() {
+                                app.act(Action::SaveWorkspace);
+                            }
+                            hint_line(ui, "Captures open tabs, active tab and dual-pane state.", pal);
+                        });
+                        ui.add_space(4.0);
+                        if workspaces.is_empty() {
+                            hint_line(ui, "No saved workspaces yet.", pal);
+                        } else {
+                            for (i, ws) in workspaces.iter().enumerate() {
+                                Frame::new()
+                                    .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
+                                    .stroke(Stroke::new(1.0_f32, col(pal.border)))
+                                    .corner_radius(CornerRadius::same(7))
+                                    .inner_margin(Margin::symmetric(10, 6))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.vertical(|ui| {
+                                                ui.label(RichText::new(&ws.name).size(12.5).strong().color(col(pal.text)));
+                                                let first = ws.tabs.first().map(|p| util::display_path(p)).unwrap_or_default();
+                                                let meta = format!(
+                                                    "{} tab{} · {}{}",
+                                                    ws.tabs.len(),
+                                                    if ws.tabs.len() == 1 { "" } else { "s" },
+                                                    first,
+                                                    if ws.dual_pane { " · dual pane" } else { "" },
+                                                );
+                                                ui.add(egui::Label::new(RichText::new(meta).size(10.5).color(col(pal.text_tertiary))).truncate());
+                                            });
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                if ui_util::subtle_button(ui, "Delete", pal).clicked() {
+                                                    app.act(Action::DeleteWorkspace(i));
                                                 }
                                                 if ui_util::subtle_button(ui, "Open", pal).clicked() {
-                                                    match app.connect_cloud_account(&account) {
-                                                        Ok(path) => app.act(Action::GoTo(path)),
-                                                        Err(err) => app.push_toast(format!("Couldn’t open cloud account: {err}"), ToastKind::Error),
-                                                    }
+                                                    app.act(Action::OpenWorkspace(i));
                                                 }
-                                            } else if ui_util::subtle_button(ui, "Connect", pal).clicked() {
-                                                match app.connect_cloud_account(&account) {
-                                                    Ok(path) => app.act(Action::GoTo(path)),
-                                                    Err(err) => app.push_toast(format!("Couldn’t mount cloud account: {err}"), ToastKind::Error),
-                                                }
-                                            }
+                                            });
                                         });
                                     });
-                                });
-                            ui.add_space(4.0);
-                        }
-                    }
-                }
-
-                // ---- Maintenance ------------------------------------------
-                ui_util::section_title(ui, "Storage & Maintenance", pal);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                    if ui_util::subtle_button(ui, "Clear Thumbnail Cache", pal).clicked() {
-                        app.act(Action::ClearThumbs);
-                    }
-                    if ui_util::subtle_button(ui, "Clear Recent Folders", pal).clicked() {
-                        app.act(Action::ClearRecentFolders);
-                    }
-                    if ui_util::subtle_button(ui, "Clear Operation History…", pal).clicked() {
-                        app.act(Action::ClearHistory);
-                    }
-                    if ui_util::subtle_button(ui, "Rebuild Search Index", pal).clicked() {
-                        app.act(Action::RebuildIndex);
-                    }
-                    if ui_util::subtle_button(ui, "Open Trash", pal).clicked() {
-                        app.act(Action::OpenTrash);
-                    }
-                    if ui_util::subtle_button(ui, "Find Duplicate Files…", pal).clicked() {
-                        app.act(Action::FindDuplicates);
-                    }
-                });
-                ui.add_space(8.0);
-
-                // ---- About & Updates --------------------------------------
-                ui_util::section_title(ui, "About & Updates", pal);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("FileZ Manager {}", env!("CARGO_PKG_VERSION"))).size(12.5).strong().color(col(pal.text)));
-                    if ui_util::subtle_button(ui, "Open GitLab", pal).clicked() {
-                        let _ = open::that("https://gitlab.com/lzzed07/filez-manager");
-                    }
-                    if ui_util::subtle_button(ui, "Check for Updates", pal).clicked() {
-                        app.check_for_updates();
-                    }
-                });
-
-                match &app.update_status {
-                    Some(Ok(None)) => hint_line(ui, "You are running the latest release.", pal),
-                    Some(Ok(Some(info))) => {
-                        let info = info.clone();
-                        hint_line(ui, &format!("Update available: {}", info.latest), pal);
-                        let downloading = app.update_downloading;
-                        ui.horizontal(|ui| {
-                            if ui_util::subtle_button(ui, "Open Release", pal).clicked() {
-                                let _ = open::that(&info.release_url);
+                                ui.add_space(4.0);
                             }
-                            if !downloading && ui_util::subtle_button(ui, "Download AppImage", pal).clicked() {
-                                app.download_update(info.clone());
+                        }
+
+                    }
+                    SettingsTab::CloudAccounts => {
+                        if !filez_core::cloud::rclone_available() {
+                            hint_line(ui, "rclone is not installed or is unavailable in PATH.", pal);
+                            hint_line(ui, "Install rclone, configure a remote, then reopen Settings.", pal);
+                        } else {
+                            let remotes = filez_core::cloud::configured_remotes().unwrap_or_default();
+                            if remotes.is_empty() {
+                                hint_line(ui, "rclone is available, but no configured remotes were found.", pal);
+                                hint_line(ui, "Run `rclone config` once, then reopen Settings.", pal);
+                            } else {
+                                ui.horizontal_wrapped(|ui| {
+                                    for remote in &remotes {
+                                        let provider = remote.provider.as_deref().unwrap_or("configured remote");
+                                        let already = app.prefs.cloud_accounts.iter().any(|a| a.remote_name == remote.name);
+                                        if ui_util::subtle_button(ui, &format!("+ {} ({provider})", remote.name), pal).clicked() && !already {
+                                            let provider_kind = provider.to_lowercase();
+                                            let provider = if provider_kind.contains("google") && provider_kind.contains("drive") {
+                                                "google_drive"
+                                            } else if provider_kind.contains("google") {
+                                                "google_cloud_storage"
+                                            } else if provider_kind.contains("mega") {
+                                                "mega"
+                                            } else if provider_kind.contains("zoho") {
+                                                "zoho_workdrive"
+                                            } else {
+                                                "google_drive"
+                                            };
+                                            let id = format!("cloud-{}", remote.name);
+                                            let account = filez_core::prefs::CloudAccount {
+                                                id,
+                                                display_name: remote.name.clone(),
+                                                provider: provider.into(),
+                                                remote_name: remote.name.clone(),
+                                                root_location: None,
+                                            };
+                                            let _ = app.prefs.upsert_cloud_account(account);
+                                            app.save_prefs();
+                                        }
+                                    }
+                                });
+                            }
+
+                            let accounts = app.prefs.cloud_accounts.clone();
+                            if accounts.is_empty() {
+                                hint_line(ui, "No cloud accounts have been added to FileZ yet.", pal);
+                            } else {
+                                for account in accounts {
+                                    Frame::new()
+                                        .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
+                                        .stroke(Stroke::new(1.0_f32, col(pal.border)))
+                                        .corner_radius(CornerRadius::same(7))
+                                        .inner_margin(Margin::symmetric(10, 6))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.vertical(|ui| {
+                                                    ui.label(RichText::new(&account.display_name).size(12.5).strong().color(col(pal.text)));
+                                                    let status = if app.cloud_mounts.is_mounted(&account.remote_name) { "Connected" } else { "Not mounted" };
+                                                    ui.label(RichText::new(format!("{} · {} · {}", account.provider, account.remote_name, status)).size(10.5).color(col(pal.text_secondary)));
+                                                });
+                                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                    if ui_util::subtle_button(ui, "Remove", pal).clicked() {
+                                                        let _ = app.disconnect_cloud_account(&account);
+                                                        app.prefs.remove_cloud_account(&account.id);
+                                                        app.save_prefs();
+                                                    }
+                                                    if app.cloud_mounts.is_mounted(&account.remote_name) {
+                                                        if ui_util::subtle_button(ui, "Disconnect", pal).clicked() {
+                                                            let _ = app.disconnect_cloud_account(&account);
+                                                        }
+                                                        if ui_util::subtle_button(ui, "Open", pal).clicked() {
+                                                            match app.connect_cloud_account(&account) {
+                                                                Ok(path) => app.act(Action::GoTo(path)),
+                                                                Err(err) => app.push_toast(format!("Couldn’t open cloud account: {err}"), ToastKind::Error),
+                                                            }
+                                                        }
+                                                    } else if ui_util::subtle_button(ui, "Connect", pal).clicked() {
+                                                        match app.connect_cloud_account(&account) {
+                                                            Ok(path) => app.act(Action::GoTo(path)),
+                                                            Err(err) => app.push_toast(format!("Couldn’t mount cloud account: {err}"), ToastKind::Error),
+                                                        }
+                                                    }
+                                                });
+                                            });
+                                        });
+                                    ui.add_space(4.0);
+                                }
+                            }
+                        }
+
+                    }
+                    SettingsTab::StorageMaintenance => {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                            if ui_util::subtle_button(ui, "Clear Thumbnail Cache", pal).clicked() {
+                                app.act(Action::ClearThumbs);
+                            }
+                            if ui_util::subtle_button(ui, "Clear Recent Folders", pal).clicked() {
+                                app.act(Action::ClearRecentFolders);
+                            }
+                            if ui_util::subtle_button(ui, "Clear Operation History…", pal).clicked() {
+                                app.act(Action::ClearHistory);
+                            }
+                            if ui_util::subtle_button(ui, "Rebuild Search Index", pal).clicked() {
+                                app.act(Action::RebuildIndex);
+                            }
+                            if ui_util::subtle_button(ui, "Open Trash", pal).clicked() {
+                                app.act(Action::OpenTrash);
+                            }
+                            if ui_util::subtle_button(ui, "Find Duplicate Files…", pal).clicked() {
+                                app.act(Action::FindDuplicates);
                             }
                         });
-                        if downloading {
-                            hint_line(ui, "Downloading AppImage…", pal);
-                        }
-                    }
-                    Some(Err(err)) if err == "Checking…" => hint_line(ui, "Checking GitLab for a newer release…", pal),
-                    Some(Err(err)) => hint_line(ui, err, pal),
-                    None => hint_line(ui, "Updates are available for AppImage builds.", pal),
-                }
+                        ui.add_space(8.0);
 
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(format!(
-                            "settings: {} · themes: {}",
-                            util::display_path(&app.paths.config_dir),
-                            util::display_path(&app.paths.themes_dir()),
-                        ))
-                        .size(10.5)
-                        .color(col(pal.text_tertiary)),
-                    )
-                    .wrap(),
-                );
+                    }
+                    SettingsTab::AboutUpdates => {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(format!("FileZ Manager {}", env!("CARGO_PKG_VERSION"))).size(12.5).strong().color(col(pal.text)));
+                            if ui_util::subtle_button(ui, "Open GitLab", pal).clicked() {
+                                let _ = open::that("https://gitlab.com/lzzed07/filez-manager");
+                            }
+                            if ui_util::subtle_button(ui, "Check for Updates", pal).clicked() {
+                                app.check_for_updates();
+                            }
+                        });
+
+                        match &app.update_status {
+                            Some(Ok(None)) => hint_line(ui, "You are running the latest release.", pal),
+                            Some(Ok(Some(info))) => {
+                                let info = info.clone();
+                                hint_line(ui, &format!("Update available: {}", info.latest), pal);
+                                let downloading = app.update_downloading;
+                                ui.horizontal(|ui| {
+                                    if ui_util::subtle_button(ui, "Open Release", pal).clicked() {
+                                        let _ = open::that(&info.release_url);
+                                    }
+                                    if !downloading && ui_util::subtle_button(ui, "Download AppImage", pal).clicked() {
+                                        app.download_update(info.clone());
+                                    }
+                                });
+                                if downloading {
+                                    hint_line(ui, "Downloading AppImage…", pal);
+                                }
+                            }
+                            Some(Err(err)) if err == "Checking…" => hint_line(ui, "Checking GitLab for a newer release…", pal),
+                            Some(Err(err)) => hint_line(ui, err, pal),
+                            None => hint_line(ui, "Updates are available for AppImage builds.", pal),
+                        }
+
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!(
+                                    "settings: {} · themes: {}",
+                                    util::display_path(&app.paths.config_dir),
+                                    util::display_path(&app.paths.themes_dir()),
+                                ))
+                                .size(10.5)
+                                .color(col(pal.text_tertiary)),
+                            )
+                            .wrap(),
+                        );
+                    }
+                }
             });
 
         ui.add_space(6.0);

@@ -513,9 +513,53 @@ pub struct DuplicatesState {
     pub error: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SettingsTab {
+    #[default]
+    Appearance,
+    FoldersViews,
+    Workspaces,
+    CloudAccounts,
+    StorageMaintenance,
+    AboutUpdates,
+}
+
+impl SettingsTab {
+    pub const ALL: [SettingsTab; 6] = [
+        SettingsTab::Appearance,
+        SettingsTab::FoldersViews,
+        SettingsTab::Workspaces,
+        SettingsTab::CloudAccounts,
+        SettingsTab::StorageMaintenance,
+        SettingsTab::AboutUpdates,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SettingsTab::Appearance => "Appearance",
+            SettingsTab::FoldersViews => "Folders & Views",
+            SettingsTab::Workspaces => "Workspaces",
+            SettingsTab::CloudAccounts => "Cloud Accounts",
+            SettingsTab::StorageMaintenance => "Storage & Maintenance",
+            SettingsTab::AboutUpdates => "About & Updates",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            SettingsTab::Appearance => "Theme, colour mode and text size.",
+            SettingsTab::FoldersViews => "Default layout, sorting and file-list behavior.",
+            SettingsTab::Workspaces => "Save and restore open tabs and pane layouts.",
+            SettingsTab::CloudAccounts => "Mount and manage rclone remotes.",
+            SettingsTab::StorageMaintenance => "Caches, history, search index and file tools.",
+            SettingsTab::AboutUpdates => "Version information and release checks.",
+        }
+    }
+}
+
 pub enum Overlay {
     Palette(PaletteState),
-    Settings,
+    Settings(SettingsTab),
     Shortcuts,
     Queue,
     History,
