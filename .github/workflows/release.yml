@@ -20,6 +20,9 @@ env:
 jobs:
   build_linux_appimage:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     container:
       image: rust:1-bookworm
     env:
