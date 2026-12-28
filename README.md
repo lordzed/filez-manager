@@ -76,9 +76,10 @@ crates/
 ## Prebuilt packages
 
 Tagged releases are published on the
-[GitLab releases page](https://gitlab.com/lzzed07/filez-manager/-/releases).
-The pipeline in `.gitlab-ci.yml` builds a single Linux x86_64 AppImage on
-GitLab's hosted Linux runner:
+[GitLab releases page](https://gitlab.com/lzzed07/filez-manager/-/releases) and
+the [GitHub releases page](https://github.com/lordzed/filez-manager/releases).
+The pipelines in `.gitlab-ci.yml` and `.github/workflows/release.yml` build a
+single Linux x86_64 AppImage on hosted Linux runners:
 
 - **Linux x86_64 AppImage**: `filez.v<version>-linux-x86_64.AppImage` — run
   `chmod +x filez.v*-linux-x86_64.AppImage`, then launch it from an X11 or
@@ -86,8 +87,8 @@ GitLab's hosted Linux runner:
   glibc 2.36 or newer on the target system.
 
 Pushing a version tag (for example `git tag v0.1.5 && git push origin v0.1.5`)
-runs the Linux AppImage build and creates the release automatically; branch
-pushes do not start a pipeline.
+runs the Linux AppImage builds and creates the releases automatically; branch
+pushes do not start a release pipeline.
 
 ## Building
 

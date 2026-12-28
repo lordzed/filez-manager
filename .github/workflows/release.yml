@@ -1,0 +1,90 @@
+name: Release Linux AppImage
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and publish
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build_linux_appimage:
+    runs-on: ubuntu-latest
+    container:
+      image: rust:1-bookworm
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Install build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            ca-certificates curl file libgl1-mesa-dev libx11-dev \
+            libxkbcommon-dev libwayland-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libfontconfig1-dev
+
+      - name: Build Linux AppImage
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p filez-manager
+          APPDIR="AppDir"
+          OUT="dist/filez.${RELEASE_TAG}-linux-x86_64.AppImage"
+          rm -rf "$APPDIR" dist
+          mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" dist
+          install -m755 target/release/filez-manager "$APPDIR/usr/bin/filez-manager"
+          install -m644 packaging/filez-manager.desktop "$APPDIR/filez-manager.desktop"
+          install -m644 packaging/filez-manager.desktop "$APPDIR/usr/share/applications/filez-manager.desktop"
+          for size in 16 24 32 48 64 128 256 512 1024; do
+            install -Dm644 "packaging/hicolor/${size}x${size}/apps/filez-manager.png" \
+              "$APPDIR/usr/share/icons/hicolor/${size}x${size}/apps/filez-manager.png"
+          done
+          # appimagetool wants a PNG in the AppDir root to derive .DirIcon from.
+          install -m644 packaging/hicolor/256x256/apps/filez-manager.png "$APPDIR/filez-manager.png"
+          cat > "$APPDIR/AppRun" <<'APPRUN'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/filez-manager" "$@"
+          APPRUN
+          chmod +x "$APPDIR/AppRun"
+          curl -fsSL -o appimagetool \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" \
+            || curl -fsSL -o appimagetool \
+            "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x appimagetool
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool \
+            --no-appstream "$APPDIR" "$OUT"
+          file "$OUT"
+          ls -lh dist
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: dist/*.AppImage
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: FileZ Manager ${{ env.RELEASE_TAG }}
+          body: |
+            FileZ Manager ${{ env.RELEASE_TAG }} Linux x86_64 AppImage.
+
+            Download, make it executable with chmod +x, then start it from a desktop session with OpenGL on X11 or Wayland. It was built on Debian Bookworm and needs glibc 2.36 or newer.
+          files: dist/*.AppImage
+          fail_on_unmatched_files: true
