@@ -145,8 +145,10 @@ pub fn is_binary(bytes: &[u8]) -> bool {
 fn decode_utf16(bytes: &[u8], little_endian: bool) -> String {
     let body = &bytes[2..];
     let units: Vec<u16> = body
-        .chunks_exact(2)
-        .map(|pair| if little_endian { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) })
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| if little_endian { u16::from_le_bytes(*pair) } else { u16::from_be_bytes(*pair) })
         .collect();
     String::from_utf16_lossy(&units)
 }
@@ -583,23 +585,22 @@ fn lex_generic(line: &str, lang: Language, in_block_comment: &mut bool) -> Vec<T
             continue;
         }
         // Rust attributes like #[derive(...)] / #![...].
-        if c == '#' && lang == Language::Rust {
-            if i + 1 < n && (chars[i + 1] == '[' || (chars[i + 1] == '!' && i + 2 < n && chars[i + 2] == '[')) {
-                let open = if chars[i + 1] == '[' { i + 1 } else { i + 2 };
-                let mut j = open + 1;
-                let mut depth = 1usize;
-                while j < n && depth > 0 {
-                    match chars[j] {
-                        '[' => depth += 1,
-                        ']' => depth -= 1,
-                        _ => {}
-                    }
-                    j += 1;
+        if c == '#' && lang == Language::Rust
+            && i + 1 < n && (chars[i + 1] == '[' || (chars[i + 1] == '!' && i + 2 < n && chars[i + 2] == '[')) {
+            let open = if chars[i + 1] == '[' { i + 1 } else { i + 2 };
+            let mut j = open + 1;
+            let mut depth = 1usize;
+            while j < n && depth > 0 {
+                match chars[j] {
+                    '[' => depth += 1,
+                    ']' => depth -= 1,
+                    _ => {}
                 }
-                push_token(&mut tokens, &chars[i..j].iter().collect::<String>(), TokenKind::Attribute);
-                i = j;
-                continue;
+                j += 1;
             }
+            push_token(&mut tokens, &chars[i..j].iter().collect::<String>(), TokenKind::Attribute);
+            i = j;
+            continue;
         }
         // Numbers.
         if c.is_ascii_digit() {
@@ -627,9 +628,11 @@ fn lex_generic(line: &str, lang: Language, in_block_comment: &mut bool) -> Vec<T
                     k += 1;
                 }
                 let next = chars.get(k).copied();
-                if next == Some('!') && lang == Language::Rust && chars.get(k + 1) != Some(&'=') {
-                    TokenKind::Function
-                } else if next == Some('(') {
+                let is_call = (next == Some('!')
+                    && lang == Language::Rust
+                    && chars.get(k + 1) != Some(&'='))
+                    || next == Some('(');
+                if is_call {
                     TokenKind::Function
                 } else if word.chars().next().map(|ch| ch.is_uppercase()).unwrap_or(false)
                     && matches!(
@@ -947,7 +950,7 @@ fn highlight_python_lines(text: &str) -> Vec<Vec<Token>> {
         let mut tokens: Vec<Token> = Vec::new();
         let mut rest = line;
         if let Some(q) = triple {
-            let delim: String = std::iter::repeat(q).take(3).collect();
+            let delim: String = std::iter::repeat_n(q, 3).collect();
             if let Some(pos) = line.find(&delim) {
                 push_token(&mut tokens, &line[..pos + 3], TokenKind::String);
                 rest = &line[pos + 3..];

@@ -67,7 +67,7 @@ impl Rgb {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StatedColors {
     pub content: Rgb,
     pub sidebar: Rgb,
@@ -445,17 +445,17 @@ enum SurfaceRole {
     AlternatingRow,
 }
 
-fn build_palette(
-    dark: bool,
-    content: Rgb,
-    sidebar: Rgb,
-    inspector: Rgb,
-    preview: Rgb,
-    chrome: Rgb,
-    alternating_row: Rgb,
-    selection: Rgb,
-    accent: Rgb,
-) -> ThemePalette {
+fn build_palette(dark: bool, colors: StatedColors) -> ThemePalette {
+    let StatedColors {
+        content,
+        sidebar,
+        inspector,
+        preview,
+        chrome,
+        alternating_row,
+        selection,
+        accent,
+    } = colors;
     let selected_text = if selection.luminance() > 0.35 { Rgb::new(20, 20, 22) } else { Rgb::new(250, 250, 252) };
     // Accent fills are independent of row selection (derived themes use a
     // near-white accent in dark mode and a deep accent in light mode), so
@@ -493,38 +493,37 @@ fn build_palette(
 
 /// Built-in "System" appearance, approximating a native desktop palette.
 pub fn system_palette(dark: bool) -> ThemePalette {
-    if dark {
-        build_palette(
-            true,
-            Rgb::new(29, 31, 35),
-            Rgb::new(36, 38, 43),
-            Rgb::new(33, 35, 40),
-            Rgb::new(22, 24, 27),
-            Rgb::new(45, 48, 54),
-            Rgb::new(34, 36, 40),
-            Rgb::new(45, 74, 112),
-            Rgb::new(111, 176, 255),
-        )
+    let colors = if dark {
+        StatedColors {
+            content: Rgb::new(29, 31, 35),
+            sidebar: Rgb::new(36, 38, 43),
+            inspector: Rgb::new(33, 35, 40),
+            preview: Rgb::new(22, 24, 27),
+            chrome: Rgb::new(45, 48, 54),
+            alternating_row: Rgb::new(34, 36, 40),
+            selection: Rgb::new(45, 74, 112),
+            accent: Rgb::new(111, 176, 255),
+        }
     } else {
-        build_palette(
-            false,
-            Rgb::new(255, 255, 255),
-            Rgb::new(242, 242, 245),
-            Rgb::new(245, 245, 247),
-            Rgb::new(255, 255, 255),
-            Rgb::new(231, 231, 234),
-            Rgb::new(245, 246, 248),
-            Rgb::new(207, 226, 255),
-            Rgb::new(10, 99, 201),
-        )
-    }
+        StatedColors {
+            content: Rgb::new(255, 255, 255),
+            sidebar: Rgb::new(242, 242, 245),
+            inspector: Rgb::new(245, 245, 247),
+            preview: Rgb::new(255, 255, 255),
+            chrome: Rgb::new(231, 231, 234),
+            alternating_row: Rgb::new(245, 246, 248),
+            selection: Rgb::new(207, 226, 255),
+            accent: Rgb::new(10, 99, 201),
+        }
+    };
+    build_palette(dark, colors)
 }
 
 pub fn resolve_theme(theme: &ThemeDefinition, dark: bool) -> ThemePalette {
     match &theme.kind {
         ThemeKind::Stated { light, dark: d } => {
             let c = if dark { d } else { light };
-            build_palette(dark, c.content, c.sidebar, c.inspector, c.preview, c.chrome, c.alternating_row, c.selection, c.accent)
+            build_palette(dark, *c)
         }
         ThemeKind::Derived { tint_strength, light_shift, dark_shift } => {
             let shift = if dark { *dark_shift } else { *light_shift };
@@ -558,7 +557,10 @@ pub fn resolve_theme(theme: &ThemeDefinition, dark: bool) -> ThemePalette {
             } else {
                 base.scale(0.80)
             };
-            build_palette(dark, content, sidebar, inspector, preview, chrome, alternating_row, selection, accent)
+            build_palette(
+                dark,
+                StatedColors { content, sidebar, inspector, preview, chrome, alternating_row, selection, accent },
+            )
         }
     }
 }

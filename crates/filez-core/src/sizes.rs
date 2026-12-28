@@ -17,7 +17,7 @@ pub fn dir_size_cancellable(path: &Path, cancel: &AtomicBool) -> Option<u64> {
             return None;
         }
         seen = seen.wrapping_add(1);
-        if seen % 512 == 0 && cancel.load(Ordering::Relaxed) {
+        if seen.is_multiple_of(512) && cancel.load(Ordering::Relaxed) {
             return None;
         }
         let Ok(entry) = entry else { continue };

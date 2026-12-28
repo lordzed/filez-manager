@@ -406,7 +406,7 @@ pub fn load_folder(tab: &mut Tab, show_hidden: bool, sort: &SortSpec, dir_sizes:
     tab.selection = tab.entries.iter().filter(|e| prev_sel.contains(&e.path)).map(|e| e.path.clone()).collect();
     tab.cursor = prev_cursor
         .and_then(|p| tab.entries.iter().position(|e| e.path == p))
-        .or_else(|| if tab.entries.is_empty() { None } else { Some(0) });
+        .or(if tab.entries.is_empty() { None } else { Some(0) });
     tab.anchor = tab.cursor;
     tab.scroll_to = prev_scroll;
     tab.preview_dir = None;
@@ -442,6 +442,12 @@ pub struct PaletteState {
 impl PaletteState {
     pub fn new() -> Self {
         Self { query: String::new(), selected: 0, focus: true, scroll_to: None }
+    }
+}
+
+impl Default for PaletteState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

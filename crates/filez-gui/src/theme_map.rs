@@ -35,7 +35,7 @@ pub fn apply(ctx: &egui::Context, p: &ThemePalette, font_scale: f32) {
     v.override_text_color = None;
     v.panel_fill = col(p.content);
     v.window_fill = chrome;
-    v.window_stroke = Stroke::new(1.0, border);
+    v.window_stroke = Stroke::new(1.0_f32, border);
     v.window_corner_radius = egui::CornerRadius::same(12);
     v.menu_corner_radius = egui::CornerRadius::same(9);
     v.extreme_bg_color = col(p.preview);
@@ -43,44 +43,44 @@ pub fn apply(ctx: &egui::Context, p: &ThemePalette, font_scale: f32) {
     v.code_bg_color = col(p.preview);
     v.hyperlink_color = accent;
     v.selection.bg_fill = selection;
-    v.selection.stroke = Stroke::new(1.0, accent);
+    v.selection.stroke = Stroke::new(1.0_f32, accent);
 
     // Non-interactive (labels, separators, frames).
     v.widgets.noninteractive.bg_fill = col(p.content);
     v.widgets.noninteractive.weak_bg_fill = col(p.content);
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, text);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, border);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, text);
     v.widgets.noninteractive.corner_radius = egui::CornerRadius::same(8);
 
     // Inactive widgets: subtle chrome fill, readable text.
     v.widgets.inactive.bg_fill = chrome;
     v.widgets.inactive.weak_bg_fill = chrome;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, text);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, border);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, text);
     v.widgets.inactive.corner_radius = egui::CornerRadius::same(7);
     v.widgets.inactive.expansion = 0.0;
 
     // Hovered.
     v.widgets.hovered.bg_fill = hover;
     v.widgets.hovered.weak_bg_fill = hover;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, alpha(accent, 160));
-    v.widgets.hovered.fg_stroke = Stroke::new(1.0, text);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, alpha(accent, 160));
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, text);
     v.widgets.hovered.corner_radius = egui::CornerRadius::same(7);
     v.widgets.hovered.expansion = 0.0;
 
     // Active / pressed.
     v.widgets.active.bg_fill = selection;
     v.widgets.active.weak_bg_fill = selection;
-    v.widgets.active.bg_stroke = Stroke::new(1.0, accent);
-    v.widgets.active.fg_stroke = Stroke::new(1.0, selected_text);
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, accent);
+    v.widgets.active.fg_stroke = Stroke::new(1.0_f32, selected_text);
     v.widgets.active.corner_radius = egui::CornerRadius::same(7);
     v.widgets.active.expansion = 0.0;
 
     // Open (combo boxes, menus).
     v.widgets.open.bg_fill = hover;
     v.widgets.open.weak_bg_fill = hover;
-    v.widgets.open.bg_stroke = Stroke::new(1.0, accent);
-    v.widgets.open.fg_stroke = Stroke::new(1.0, text);
+    v.widgets.open.bg_stroke = Stroke::new(1.0_f32, accent);
+    v.widgets.open.fg_stroke = Stroke::new(1.0_f32, text);
     v.widgets.open.corner_radius = egui::CornerRadius::same(7);
     v.widgets.open.expansion = 0.0;
 

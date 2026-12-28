@@ -90,7 +90,7 @@ pub fn human_count(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);
@@ -395,8 +395,10 @@ fn fuzzy_word(word: &str, target: &[char]) -> Option<(i64, Vec<usize>)> {
             } else if is_separator(target[ti - 1]) {
                 score += 16;
             }
-            if prev.map(|p| ti > p + 1).unwrap_or(false) {
-                score -= (ti - prev.unwrap() - 1).min(6) as i64;
+            if let Some(p) = prev {
+                if ti > p + 1 {
+                    score -= (ti - p - 1).min(6) as i64;
+                }
             }
             prev = Some(ti);
             wi += 1;

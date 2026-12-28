@@ -84,6 +84,9 @@ impl TreemapState {
     }
 }
 
+/// Cached path, timestamp, and optional Git status badge for the inspector.
+pub type GitDetail = (PathBuf, f64, Option<(GitInfo, char)>);
+
 pub struct FilezApp {
     pub paths: AppPaths,
     pub prefs: Prefs,
@@ -122,7 +125,7 @@ pub struct FilezApp {
 
     // Git
     pub git_cache: HashMap<PathBuf, (f64, GitInfo)>,
-    pub git_detail: Option<(PathBuf, f64, Option<(GitInfo, char)>)>,
+    pub git_detail: Option<GitDetail>,
     pub project_cache: Option<(PathBuf, Option<preview::ProjectInfo>)>,
 
     // Previews
@@ -384,8 +387,8 @@ impl FilezApp {
         }
         if let Some(p) = &select_after {
             let parent = p.parent().map(Path::to_path_buf).unwrap_or_default();
-            for pane_idx in 0..2 {
-                for tab in app.panes[pane_idx].tabs.iter_mut() {
+            for pane in &mut app.panes {
+                for tab in pane.tabs.iter_mut() {
                     if tab.cwd == parent {
                         tab.select_path(p);
                     }
@@ -861,7 +864,7 @@ impl FilezApp {
             tab.selection = tab.entries.iter().filter(|e| prev_sel.contains(&e.path)).map(|e| e.path.clone()).collect();
             tab.cursor = prev_cursor
                 .and_then(|p| tab.entries.iter().position(|e| e.path == p))
-                .or_else(|| if tab.entries.is_empty() { None } else { Some(0) });
+                .or(if tab.entries.is_empty() { None } else { Some(0) });
             tab.anchor = tab.cursor;
             tab.scroll_to = tab.cursor;
         }
@@ -892,9 +895,8 @@ impl FilezApp {
 
     pub fn replace_selection_with(&mut self, path: &Path) {
         let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
-        for p in 0..2 {
-            for t in 0..self.panes[p].tabs.len() {
-                let tab = &mut self.panes[p].tabs[t];
+        for pane in &mut self.panes {
+            for tab in &mut pane.tabs {
                 if tab.search.is_none() && tab.cwd == parent && tab.entries.iter().any(|e| e.path == path) {
                     tab.select_path(path);
                 }
@@ -949,8 +951,8 @@ impl FilezApp {
             self.push_toast(format!("Moved {n} item{} to Trash", if n == 1 { "" } else { "s" }), ToastKind::Success);
             let mut all = paths.clone();
             all.sort();
-            for p in 0..2 {
-                for tab in self.panes[p].tabs.iter_mut() {
+            for pane in &mut self.panes {
+                for tab in pane.tabs.iter_mut() {
                     tab.selection.clear();
                 }
             }
@@ -2477,10 +2479,10 @@ impl FilezApp {
             return;
         }
         let quick_look = matches!(self.overlay, Some(Overlay::QuickLook(_)));
-        if quick_look {
-            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape) || i.consume_key(Modifiers::NONE, Key::Space)) {
-                self.run_action(Action::QuickLook, ctx);
-            }
+        if quick_look
+            && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape) || i.consume_key(Modifiers::NONE, Key::Space))
+        {
+            self.run_action(Action::QuickLook, ctx);
         }
 
         // Shortcuts that work even while a text field has keyboard focus.
@@ -2862,7 +2864,7 @@ impl eframe::App for FilezApp {
             || !self.size_inflight.is_empty()
             || self.index.is_scanning()
             || self.treemap.scanning
-            || self.pending_actions.len() > 0
+            || !self.pending_actions.is_empty()
             || matches!(&self.overlay, Some(Overlay::Duplicates(d)) if d.phase == DupPhase::Running)
             || self.thumbs.has_pending();
         if busy {
@@ -2952,7 +2954,7 @@ fn dup_scan(root: &Path, cancel: &Arc<AtomicBool>, tx: &Sender<DupMsg>) {
             continue;
         }
         scanned += 1;
-        if scanned % 200 == 0 {
+        if scanned.is_multiple_of(200) {
             let _ = tx.send(DupMsg::Progress { scanned, hashed: 0 });
         }
         by_size.entry(size).or_default().push(entry.path().to_path_buf());
@@ -2976,7 +2978,7 @@ fn dup_scan(root: &Path, cancel: &Arc<AtomicBool>, tx: &Sender<DupMsg>) {
         if let Some(h) = fnv1a_file(&path, cancel) {
             groups.entry((size, h)).or_default().push(path);
             hashed += 1;
-            if hashed % 25 == 0 {
+            if hashed.is_multiple_of(25) {
                 let _ = tx.send(DupMsg::Progress { scanned, hashed });
             }
         }

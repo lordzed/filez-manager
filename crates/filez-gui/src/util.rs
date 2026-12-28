@@ -40,7 +40,7 @@ pub fn subtle_button(ui: &mut Ui, label: &str, pal: &ThemePalette) -> Response {
     ui.add(
         egui::Button::new(RichText::new(label).color(col(pal.text)))
             .fill(col(pal.chrome))
-            .stroke(Stroke::new(1.0, col(pal.border)))
+            .stroke(Stroke::new(1.0_f32, col(pal.border)))
             .corner_radius(7),
     )
 }
@@ -74,7 +74,7 @@ pub fn section_title(ui: &mut Ui, text: &str, pal: &ThemePalette) {
 pub fn side_card(pal: &ThemePalette) -> Frame {
     Frame::new()
         .fill(col(pal.sidebar))
-        .stroke(Stroke::new(1.0, col(pal.border)))
+        .stroke(Stroke::new(1.0_f32, col(pal.border)))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(12))
 }
@@ -108,7 +108,7 @@ pub fn fit_px(text: &str, width: f32, px_per_char: f32) -> String {
 /// A full-width selectable row (sidebar entries).
 pub fn side_row(ui: &mut Ui, selected: bool, pal: &ThemePalette, add: impl FnOnce(&mut Ui)) -> Response {
     let fill = if selected { col(pal.selection) } else { Color32::TRANSPARENT };
-    let resp = Frame::new()
+    Frame::new()
         .fill(fill)
         .corner_radius(CornerRadius::same(6))
         .inner_margin(Margin::symmetric(8, 4))
@@ -116,15 +116,14 @@ pub fn side_row(ui: &mut Ui, selected: bool, pal: &ThemePalette, add: impl FnOnc
             ui.set_width(ui.available_width());
             add(ui);
         })
-        .response;
-    resp
+        .response
 }
 
 /// Kbd key cap label.
 pub fn kbd(ui: &mut Ui, text: &str, pal: &ThemePalette) {
     Frame::new()
         .fill(col(pal.chrome))
-        .stroke(Stroke::new(1.0, col(pal.border)))
+        .stroke(Stroke::new(1.0_f32, col(pal.border)))
         .corner_radius(CornerRadius::same(4))
         .inner_margin(Margin::symmetric(5, 1))
         .show(ui, |ui| {
@@ -164,7 +163,7 @@ pub fn hline(ui: &mut Ui, pal: &ThemePalette) {
 pub fn modal_frame(pal: &ThemePalette) -> Frame {
     Frame::new()
         .fill(col(pal.chrome))
-        .stroke(Stroke::new(1.0, col(pal.border)))
+        .stroke(Stroke::new(1.0_f32, col(pal.border)))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(16))
         .shadow(egui::epaint::Shadow {

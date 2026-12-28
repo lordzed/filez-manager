@@ -1,6 +1,4 @@
-#![allow(float_literal_f32_fallback)]
-
-//! FileZ Manager for Linux — native egui/eframe desktop UI.
+//! FileZ Manager for Linux - native egui/eframe desktop UI.
 
 pub mod app;
 pub mod icons;

@@ -103,7 +103,7 @@ mod path_codec {
         }
     }
 
-    pub fn serialize<S: Serializer>(path: &PathBuf, serializer: S) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
         encode(path).serialize(serializer)
     }
 
@@ -434,7 +434,7 @@ impl KindFilter {
 // Query
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct SearchQuery {
     pub raw: String,
     /// The query after plain-English normalization (tokens, quoted where needed).
@@ -460,36 +460,6 @@ pub struct SearchQuery {
     pub files_only: bool,
     pub errors: Vec<String>,
     pub interpretation: String,
-}
-
-impl Default for SearchQuery {
-    fn default() -> Self {
-        Self {
-            raw: String::new(),
-            translated: String::new(),
-            match_case: false,
-            text_terms: Vec::new(),
-            excluded_terms: Vec::new(),
-            extensions: Vec::new(),
-            excluded_extensions: Vec::new(),
-            kinds: Vec::new(),
-            excluded_kinds: Vec::new(),
-            min_size: None,
-            max_size: None,
-            modified_after: None,
-            modified_before: None,
-            regex: None,
-            regex_source: None,
-            excluded_regex: None,
-            content_terms: Vec::new(),
-            in_paths: Vec::new(),
-            excluded_paths: Vec::new(),
-            folders_only: false,
-            files_only: false,
-            errors: Vec::new(),
-            interpretation: String::new(),
-        }
-    }
 }
 
 impl SearchQuery {
@@ -832,7 +802,7 @@ impl Parser {
                     Err(e) => self.err(e),
                 },
                 "in" | "folder" | "path" => {
-                    self.q.excluded_paths.push(PathBuf::from(expand_tilde(val)));
+                    self.q.excluded_paths.push(expand_tilde(val));
                 }
                 _ => self.q.excluded_terms.push(rest.to_string()),
             }
@@ -909,7 +879,7 @@ impl Parser {
                 if trimmed.is_empty() {
                     self.err("Folder filter is empty");
                 } else {
-                    self.q.in_paths.push(PathBuf::from(expand_tilde(trimmed)));
+                    self.q.in_paths.push(expand_tilde(trimmed));
                 }
                 true
             }
@@ -990,24 +960,23 @@ impl Parser {
 }
 
 fn parse_ext_list(val: &str) -> Vec<String> {
-    val.split(|c| c == ',' || c == '|' || c == ' ')
+    val.split([',', '|', ' '])
         .map(|part| part.trim().trim_start_matches('.').to_ascii_lowercase())
         .filter(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
         .collect()
 }
 
 fn parse_kind_list(val: &str) -> Vec<KindFilter> {
-    val.split(|c| c == ',' || c == '|' || c == ' ')
+    val.split([',', '|', ' '])
         .filter(|part| !part.trim().is_empty())
         .filter_map(|part| KindFilter::parse(&part.trim().to_ascii_lowercase()))
         .collect()
 }
 
 fn looks_like_size_expression(value: &str) -> bool {
-    if value.is_empty() {
+    let Some(first) = value.chars().next() else {
         return false;
-    }
-    let first = value.chars().next().unwrap();
+    };
     if matches!(first, '>' | '<') {
         return value.chars().nth(1).map(|c| c.is_ascii_digit() || c == '=').unwrap_or(false);
     }
@@ -1306,8 +1275,8 @@ fn is_home_folder_word(word: &str) -> Option<&'static str> {
 
 fn token_has_key(raw: &str) -> bool {
     // A token like `ext:pdf` (not a URL such as `http://...`) is structured.
-    if raw.starts_with('-') {
-        return token_has_key(&raw[1..]);
+    if let Some(rest) = raw.strip_prefix('-') {
+        return token_has_key(rest);
     }
     match raw.split_once(':') {
         Some((key, _)) => {
@@ -1559,16 +1528,14 @@ pub fn translate_plain_english(raw: &str) -> (String, bool) {
                         }
                     }
                 }
-                "not" | "without" | "excluding" | "except" => {
-                    if words_left(i, 2) {
-                        let next = lower[i + 1].as_str();
-                        if let Some(kind) = KindFilter::from_english(next) {
-                            replacement = Some(vec![format!("-kind:{}", kind.token())]);
-                            consumed = 2;
-                        } else if !matches!(next, "the" | "a" | "an") {
-                            replacement = Some(vec![format!("-{}", quote_term(&terms[i + 1].value))]);
-                            consumed = 2;
-                        }
+                "not" | "without" | "excluding" | "except" if words_left(i, 2) => {
+                    let next = lower[i + 1].as_str();
+                    if let Some(kind) = KindFilter::from_english(next) {
+                        replacement = Some(vec![format!("-kind:{}", kind.token())]);
+                        consumed = 2;
+                    } else if !matches!(next, "the" | "a" | "an") {
+                        replacement = Some(vec![format!("-{}", quote_term(&terms[i + 1].value))]);
+                        consumed = 2;
                     }
                 }
                 _ => {}
@@ -1826,10 +1793,7 @@ impl SearchIndex {
                         return true;
                     }
                     let name = e.file_name().to_string_lossy();
-                    if e.file_type().is_dir() && excluded_index_dir(&name) {
-                        return false;
-                    }
-                    true
+                    !(e.file_type().is_dir() && excluded_index_dir(&name))
                 });
                 for entry in walker {
                     if !current() {
@@ -1841,7 +1805,7 @@ impl SearchIndex {
                     }
                     if let Ok(file_entry) = FileEntry::from_path(entry.path()) {
                         local.push(file_entry.to_doc());
-                        if local.len() % INDEX_BATCH == 0 {
+                        if local.len().is_multiple_of(INDEX_BATCH) {
                             if let Ok(mut st) = status.lock() {
                                 if st.state == IndexState::Scanning {
                                     st.scanned = local.len();
@@ -2011,7 +1975,7 @@ fn write_snapshot_checked(path: &Path, snapshot: &Snapshot, current: &dyn Fn() -
                 }
             }
             let _ = fs::remove_file(&tmp);
-            Err(io::Error::new(io::ErrorKind::Other, format!("Could not replace index snapshot: {first_err}")))
+            Err(io::Error::other(format!("Could not replace index snapshot: {first_err}")))
         }
     }
 }
@@ -2107,7 +2071,7 @@ mod tests {
         let today = NaiveDate::from_ymd_opt(2026, 12, 25).unwrap();
         let now = 1_800_000_000u64;
         let (a, b) = parse_modified_expression("today", today, now).unwrap();
-        assert_eq!(a.unwrap_or(0) > 0, true);
+        assert!(a.unwrap_or(0) > 0);
         assert!(b.unwrap() > a.unwrap());
         let (y0, y1) = parse_modified_expression("yesterday", today, now).unwrap();
         assert_eq!(y1, a);
@@ -2166,7 +2130,7 @@ mod tests {
     #[test]
     fn matching_combines_constraints() {
         let now = 1_000_000_000u64;
-        let docs = vec![
+        let docs = [
             doc("/home/me/Invoices/Report.pdf", 2_000_000, Some(now - 3600)),
             doc("/home/me/Invoices/report-draft.pdf", 2_500_000, Some(now - 7200)),
             doc("/home/me/Invoices/logo.png", 50_000, Some(now - 3600)),
@@ -2192,7 +2156,7 @@ mod tests {
         let q = SearchQuery::parse("kind:folder");
         assert!(q.matches(&docs[3]));
         assert!(!q.matches(&docs[0]));
-        assert_eq!(q.score(&docs[3]) > 0, true);
+        assert!(q.score(&docs[3]) > 0);
 
         let q = SearchQuery::parse("is:file");
         assert!(!q.matches(&docs[3]));

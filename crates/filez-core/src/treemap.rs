@@ -58,7 +58,7 @@ pub fn squarify(sizes: &[f64], bounds: Rect) -> Vec<TreemapCell> {
     }
     let scale = (bounds.w as f64 * bounds.h as f64) / total;
     let mut order: Vec<usize> = (0..sizes.len()).filter(|i| sizes[*i].is_finite() && sizes[*i] > 0.0).collect();
-    order.sort_by(|a, b| sizes[*b].partial_cmp(&sizes[*a]).unwrap_or(std::cmp::Ordering::Equal));
+    order.sort_by(|a, b| sizes[*b].total_cmp(&sizes[*a]));
     let areas: Vec<f64> = order.iter().map(|i| sizes[*i] * scale).collect();
 
     let mut cells: Vec<TreemapCell> = Vec::with_capacity(order.len());
@@ -411,7 +411,7 @@ mod tests {
             assert!(cell.rect.y + cell.rect.h <= bounds.y + bounds.h + 0.01);
         }
         // Largest item should own the largest rectangle.
-        let largest = cells.iter().max_by(|a, b| a.rect.area().partial_cmp(&b.rect.area()).unwrap()).unwrap();
+        let largest = cells.iter().max_by(|a, b| a.rect.area().total_cmp(&b.rect.area())).unwrap();
         assert_eq!(largest.index, 0);
     }
 

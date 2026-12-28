@@ -9,10 +9,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ViewMode {
     Icons,
+    #[default]
     List,
     Columns,
     Gallery,
@@ -49,16 +50,11 @@ impl ViewMode {
     }
 }
 
-impl Default for ViewMode {
-    fn default() -> Self {
-        ViewMode::List
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RowDensity {
     Compact,
+    #[default]
     Regular,
     Comfortable,
 }
@@ -88,12 +84,6 @@ impl RowDensity {
             RowDensity::Regular => 1.0,
             RowDensity::Comfortable => 1.16,
         }
-    }
-}
-
-impl Default for RowDensity {
-    fn default() -> Self {
-        RowDensity::Regular
     }
 }
 
@@ -470,11 +460,13 @@ mod tests {
     fn prefs_roundtrip_and_folder_overrides() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let mut prefs = Prefs::default();
-        prefs.theme = "catppuccin".into();
-        prefs.view = ViewMode::Icons;
-        prefs.default_sort = SortSpec::new(SortKey::Size).with_desc(true);
-        prefs.hidden_files = true;
+        let mut prefs = Prefs {
+            theme: "catppuccin".into(),
+            view: ViewMode::Icons,
+            default_sort: SortSpec::new(SortKey::Size).with_desc(true),
+            hidden_files: true,
+            ..Prefs::default()
+        };
         prefs.favorites.push(PathBuf::from("/tmp/a"));
         prefs.set_color_tag(Path::new("/tmp/tagged"), "blue");
         prefs.set_folder_view(Path::new("/tmp/custom"), FolderView {

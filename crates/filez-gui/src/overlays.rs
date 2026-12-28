@@ -34,7 +34,7 @@ use crate::util as ui_util;
 // ---------------------------------------------------------------------------
 
 pub fn show(ctx: &Context, app: &mut FilezApp) {
-    let pal = app.palette.clone();
+    let pal = app.palette;
 
     // Overlays sit underneath dialogs (confirm/rename/new item/...). When a
     // dialog is open it owns the Enter key; if the overlay's modal shell
@@ -115,7 +115,7 @@ fn badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
 fn text_field(ui: &mut Ui, value: &mut String, hint: &str, pal: &ThemePalette, id: egui::Id, font_size: f32) -> egui::Response {
     Frame::new()
         .fill(mix(col(pal.preview), col(pal.chrome), 0.3))
-        .stroke(Stroke::new(1.0, col(pal.border)))
+        .stroke(Stroke::new(1.0_f32, col(pal.border)))
         .corner_radius(CornerRadius::same(7))
         .inner_margin(Margin::symmetric(9, 5))
         .show(ui, |ui| {
@@ -228,37 +228,6 @@ fn overlay_title(ui: &mut Ui, title: &str, subtitle: &str, pal: &ThemePalette, c
     });
 }
 
-/// A selectable list row that paints its own theme-aware background.
-#[allow(dead_code)]
-fn row_click(
-    ui: &mut Ui,
-    id: egui::Id,
-    selected: bool,
-    pal: &ThemePalette,
-    height: f32,
-    add: impl FnOnce(&mut Ui),
-) -> egui::Response {
-    let w = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
-    let resp = ui.interact(rect, id, Sense::click());
-    let painter = ui.painter();
-    if selected {
-        painter.rect_filled(rect, CornerRadius::same(6), col(pal.selection));
-    } else if resp.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(6), col(pal.hover));
-    }
-    if resp.has_focus() {
-        painter.rect_stroke(rect.shrink(0.5), CornerRadius::same(6), Stroke::new(1.0, col(pal.accent)), StrokeKind::Inside);
-    }
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect.shrink2(vec2(8.0, 2.0)))
-            .layout(Layout::left_to_right(Align::Center)),
-    );
-    add(&mut child);
-    resp
-}
-
 fn segmented<T: PartialEq + Copy>(
     ui: &mut Ui,
     current: T,
@@ -275,9 +244,9 @@ fn segmented<T: PartialEq + Copy>(
             let btn = egui::Button::new(RichText::new(label(o)).size(12.0).color(fg))
                 .fill(if selected { col(pal.accent) } else { col(pal.chrome) })
                 .stroke(if selected {
-                    Stroke::new(1.0, col(pal.accent))
+                    Stroke::new(1.0_f32, col(pal.accent))
                 } else {
-                    Stroke::new(1.0, col(pal.border))
+                    Stroke::new(1.0_f32, col(pal.border))
                 })
                 .corner_radius(CornerRadius::same(6))
                 .min_size(vec2(0.0, 26.0));
@@ -488,7 +457,7 @@ fn show_save_search(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) {
         field_label(ui, "QUERY", pal);
         Frame::new()
             .fill(col(pal.preview))
-            .stroke(Stroke::new(1.0, col(pal.border)))
+            .stroke(Stroke::new(1.0_f32, col(pal.border)))
             .corner_radius(CornerRadius::same(6))
             .inner_margin(Margin::symmetric(8, 5))
             .show(ui, |ui| {
@@ -553,7 +522,7 @@ fn show_conflict(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) {
         let list_h = (n as f32 * 44.0 + 8.0).clamp(60.0, 230.0);
         Frame::new()
             .fill(col(pal.preview))
-            .stroke(Stroke::new(1.0, col(pal.border)))
+            .stroke(Stroke::new(1.0_f32, col(pal.border)))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::same(6))
             .show(ui, |ui| {
@@ -655,7 +624,7 @@ fn show_toasts(ctx: &Context, app: &FilezApp, pal: &ThemePalette) {
                     };
                     Frame::new()
                         .fill(mix(col(pal.chrome), col(pal.content), 0.25))
-                        .stroke(Stroke::new(1.0, col(pal.border)))
+                        .stroke(Stroke::new(1.0_f32, col(pal.border)))
                         .corner_radius(CornerRadius::same(9))
                         .inner_margin(Margin::symmetric(11, 8))
                         .shadow(egui::epaint::Shadow {
@@ -785,7 +754,7 @@ fn palette_rows(app: &FilezApp, query: &str) -> Vec<PalRow> {
         }
     }
     if !q.is_empty() {
-        rows.sort_by(|a, b| b.score.cmp(&a.score));
+        rows.sort_by_key(|a| std::cmp::Reverse(a.score));
         rows.truncate(100);
     }
     rows
@@ -874,7 +843,7 @@ fn show_palette(ctx: &Context, app: &mut FilezApp, st: &mut PaletteState, pal: &
                                 p.rect_stroke(
                                     hrect,
                                     CornerRadius::same(4),
-                                    Stroke::new(1.0, if selected { alpha(col(pal.selected_text), 80) } else { col(pal.border) }),
+                                    Stroke::new(1.0_f32, if selected { alpha(col(pal.selected_text), 80) } else { col(pal.border) }),
                                     StrokeKind::Inside,
                                 );
                                 p.galley(egui::pos2(hrect.left() + 7.0, rect.center().y - galley.size().y * 0.5), galley, fg3);
@@ -972,10 +941,7 @@ fn show_palette(ctx: &Context, app: &mut FilezApp, st: &mut PaletteState, pal: &
         app.act(action);
         return false;
     }
-    if dismissed {
-        return false;
-    }
-    true
+    !dismissed
 }
 
 // ---------------------------------------------------------------------------
@@ -1044,7 +1010,7 @@ fn show_settings(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) -> bool 
                             p.rect_stroke(
                                 rect,
                                 CornerRadius::same(8),
-                                Stroke::new(if sel { 1.6 } else { 1.0 }, if sel { col(pal.accent) } else { col(pal.border) }),
+                                Stroke::new(if sel { 1.6 } else { 1.0_f32 }, if sel { col(pal.accent) } else { col(pal.border) }),
                                 StrokeKind::Inside,
                             );
                             let preview = theme::resolve(id.as_str(), &app.catalog, dark);
@@ -1065,7 +1031,7 @@ fn show_settings(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) -> bool 
                                 CornerRadius::same(2),
                                 col(preview.text),
                             );
-                            p.rect_stroke(sw, CornerRadius::same(6), Stroke::new(1.0, alpha(col(pal.text), 45)), StrokeKind::Inside);
+                            p.rect_stroke(sw, CornerRadius::same(6), Stroke::new(1.0_f32, alpha(col(pal.text), 45)), StrokeKind::Inside);
                             let tx = sw.right() + 9.0;
                             let room = (rect.right() - tx - 24.0).max(24.0);
                             p.text(
@@ -1225,7 +1191,7 @@ fn show_settings(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) -> bool 
                     for (i, ws) in workspaces.iter().enumerate() {
                         Frame::new()
                             .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
-                            .stroke(Stroke::new(1.0, col(pal.border)))
+                            .stroke(Stroke::new(1.0_f32, col(pal.border)))
                             .corner_radius(CornerRadius::same(7))
                             .inner_margin(Margin::symmetric(10, 6))
                             .show(ui, |ui| {
@@ -1306,7 +1272,7 @@ fn show_settings(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) -> bool 
                         for account in accounts {
                             Frame::new()
                                 .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
-                                .stroke(Stroke::new(1.0, col(pal.border)))
+                                .stroke(Stroke::new(1.0_f32, col(pal.border)))
                                 .corner_radius(CornerRadius::same(7))
                                 .inner_margin(Margin::symmetric(10, 6))
                                 .show(ui, |ui| {
@@ -1441,7 +1407,7 @@ fn shortcuts_group(ui: &mut Ui, title: &str, rows: &[(String, String)], pal: &Th
     ui_util::section_title(ui, title, pal);
     Frame::new()
         .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
-        .stroke(Stroke::new(1.0, col(pal.border)))
+        .stroke(Stroke::new(1.0_f32, col(pal.border)))
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
@@ -1601,7 +1567,7 @@ fn show_queue(ctx: &Context, app: &mut FilezApp, pal: &ThemePalette) -> bool {
                         let tone = state_tone(&job.state, pal);
                         Frame::new()
                             .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
-                            .stroke(Stroke::new(1.0, col(pal.border)))
+                            .stroke(Stroke::new(1.0_f32, col(pal.border)))
                             .corner_radius(CornerRadius::same(9))
                             .inner_margin(Margin::symmetric(12, 9))
                             .show(ui, |ui| {
@@ -1918,7 +1884,7 @@ fn show_trash(ctx: &Context, app: &mut FilezApp, st: &mut TrashState, pal: &Them
                         p.rect_stroke(
                             cb,
                             CornerRadius::same(3),
-                            Stroke::new(1.0, if checked { col(pal.accent) } else { col(pal.border) }),
+                            Stroke::new(1.0_f32, if checked { col(pal.accent) } else { col(pal.border) }),
                             StrokeKind::Inside,
                         );
                         if checked {
@@ -2170,7 +2136,7 @@ fn show_batch_rename(ctx: &Context, app: &mut FilezApp, st: &mut BatchRenameStat
         field_label(ui, "PREVIEW", pal);
         Frame::new()
             .fill(col(pal.preview))
-            .stroke(Stroke::new(1.0, col(pal.border)))
+            .stroke(Stroke::new(1.0_f32, col(pal.border)))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::same(4))
             .show(ui, |ui| {
@@ -2270,10 +2236,7 @@ fn show_batch_rename(ctx: &Context, app: &mut FilezApp, st: &mut BatchRenameStat
             }
         }
     }
-    if !(close || closed) {
-        return true;
-    }
-    false
+    !(close || closed)
 }
 
 // ---------------------------------------------------------------------------
@@ -2359,7 +2322,7 @@ fn show_archive(ctx: &Context, app: &mut FilezApp, st: &mut ArchiveState, pal: &
                 ui.set_width(list_w);
                 Frame::new()
                     .fill(col(pal.preview))
-                    .stroke(Stroke::new(1.0, col(pal.border)))
+                    .stroke(Stroke::new(1.0_f32, col(pal.border)))
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(Margin::same(4))
                     .show(ui, |ui| {
@@ -2429,7 +2392,7 @@ fn show_archive(ctx: &Context, app: &mut FilezApp, st: &mut ArchiveState, pal: &
                     None => {
                         Frame::new()
                             .fill(alpha(col(pal.preview), 150))
-                            .stroke(Stroke::new(1.0, col(pal.border)))
+                            .stroke(Stroke::new(1.0_f32, col(pal.border)))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::same(12))
                             .show(ui, |ui| {
@@ -2445,7 +2408,7 @@ fn show_archive(ctx: &Context, app: &mut FilezApp, st: &mut ArchiveState, pal: &
                         field_label(ui, &format!("PREVIEW · {title}"), pal);
                         Frame::new()
                             .fill(col(pal.preview))
-                            .stroke(Stroke::new(1.0, col(pal.border)))
+                            .stroke(Stroke::new(1.0_f32, col(pal.border)))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::same(8))
                             .show(ui, |ui| {
@@ -2467,7 +2430,7 @@ fn show_archive(ctx: &Context, app: &mut FilezApp, st: &mut ArchiveState, pal: &
                         field_label(ui, &format!("PREVIEW · {title}"), pal);
                         Frame::new()
                             .fill(alpha(col(pal.preview), 150))
-                            .stroke(Stroke::new(1.0, col(pal.border)))
+                            .stroke(Stroke::new(1.0_f32, col(pal.border)))
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::same(12))
                             .show(ui, |ui| {
@@ -2562,7 +2525,7 @@ fn show_duplicates(ctx: &Context, app: &mut FilezApp, st: &mut DuplicatesState, 
         // Status strip.
         Frame::new()
             .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
-            .stroke(Stroke::new(1.0, col(pal.border)))
+            .stroke(Stroke::new(1.0_f32, col(pal.border)))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::symmetric(12, 8))
             .show(ui, |ui| {
@@ -2661,7 +2624,7 @@ fn show_duplicates(ctx: &Context, app: &mut FilezApp, st: &mut DuplicatesState, 
                             let group_reclaim = first_size.saturating_mul(group.len().saturating_sub(1) as u64);
                             Frame::new()
                                 .fill(mix(col(pal.preview), col(pal.chrome), 0.45))
-                                .stroke(Stroke::new(1.0, col(pal.border)))
+                                .stroke(Stroke::new(1.0_f32, col(pal.border)))
                                 .corner_radius(CornerRadius::same(8))
                                 .inner_margin(Margin::symmetric(10, 7))
                                 .show(ui, |ui| {
@@ -2720,7 +2683,7 @@ fn show_duplicates(ctx: &Context, app: &mut FilezApp, st: &mut DuplicatesState, 
                                         p.rect_stroke(
                                             cb,
                                             CornerRadius::same(3),
-                                            Stroke::new(1.0, if checked { col(pal.accent) } else { col(pal.border) }),
+                                            Stroke::new(1.0_f32, if checked { col(pal.accent) } else { col(pal.border) }),
                                             StrokeKind::Inside,
                                         );
                                         if checked {
@@ -2775,10 +2738,8 @@ fn show_duplicates(ctx: &Context, app: &mut FilezApp, st: &mut DuplicatesState, 
                     trash_now = Some(st.selected.iter().cloned().collect());
                 }
             });
-            if sel_count > 0 {
-                if ui_util::subtle_button(ui, "Clear Selection", pal).clicked() {
-                    st.selected.clear();
-                }
+            if sel_count > 0 && ui_util::subtle_button(ui, "Clear Selection", pal).clicked() {
+                st.selected.clear();
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui_util::primary_button(ui, "Done", pal).clicked() {
@@ -2869,7 +2830,7 @@ fn show_quick_look(ctx: &Context, app: &mut FilezApp, st: &mut QuickLookState, p
 
         Frame::new()
             .fill(col(pal.preview))
-            .stroke(Stroke::new(1.0, col(pal.border)))
+            .stroke(Stroke::new(1.0_f32, col(pal.border)))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::same(8))
             .show(ui, |ui| {

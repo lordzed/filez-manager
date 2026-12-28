@@ -2,9 +2,13 @@
 name = "filez-manager"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "FileZ Manager for Linux: a fast, keyboard-first, native file manager"
 default-run = "filez-manager"
+
+[lints]
+workspace = true
 
 [[bin]]
 name = "filez-manager"

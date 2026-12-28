@@ -30,12 +30,12 @@ pub const LOCATION_ID: &str = "filez-location-field";
 // ---------------------------------------------------------------------------
 
 pub fn top_bar(ctx: &Context, app: &mut FilezApp) {
-    let pal = app.palette.clone();
+    let pal = app.palette;
     egui::TopBottomPanel::top("filez-top")
         .frame(
             Frame::new()
                 .fill(col(pal.chrome))
-                .stroke(Stroke::new(1.0, col(pal.border)))
+                .stroke(Stroke::new(1.0_f32, col(pal.border)))
                 .inner_margin(Margin { left: 10, right: 10, top: 6, bottom: 6 }),
         )
         .show(ctx, |ui| {
@@ -74,7 +74,7 @@ fn tab_strip(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
                     let fill = if *active { col(pal.content) } else if resp.hovered() { col(pal.hover) } else { Color32::TRANSPARENT };
                     p.rect_filled(rect, CornerRadius::same(7), fill);
                     if *active {
-                        p.rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0, col(pal.border)), egui::StrokeKind::Inside);
+                        p.rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0_f32, col(pal.border)), egui::StrokeKind::Inside);
                     }
                     let fg = if *active { col(pal.text) } else { col(pal.text_secondary) };
                     let ir = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), egui::vec2(13.0, 13.0));
@@ -104,7 +104,7 @@ fn tab_strip(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
                     }
                     resp.on_hover_text(title);
                 }
-                if icons::icon_button(ui, UiIcon::Plus, col(pal.text_secondary), false, col(pal.hover), col(pal.selection), col(pal.selected_text), "New tab (Ctrl+T)").clicked() {
+                if icons::icon_button(ui, UiIcon::Plus, false, pal, "New tab (Ctrl+T)").clicked() {
                     app.act(Action::NewTab);
                 }
             });
@@ -119,21 +119,18 @@ fn tab_strip(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
 fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
     let pane_idx = app.active_pane;
     let cwd = app.active_tab().cwd.clone();
-    let hover = col(pal.hover);
-    let active_fill = col(pal.selection);
-    let active_fg = col(pal.selected_text);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
-        if icons::icon_button(ui, UiIcon::Back, col(pal.text_secondary), false, hover, active_fill, active_fg, "Back (Alt+Left)").clicked() {
+        if icons::icon_button(ui, UiIcon::Back, false, pal, "Back (Alt+Left)").clicked() {
             app.act(Action::Back);
         }
-        if icons::icon_button(ui, UiIcon::Forward, col(pal.text_secondary), false, hover, active_fill, active_fg, "Forward (Alt+Right)").clicked() {
+        if icons::icon_button(ui, UiIcon::Forward, false, pal, "Forward (Alt+Right)").clicked() {
             app.act(Action::Forward);
         }
-        if icons::icon_button(ui, UiIcon::Up, col(pal.text_secondary), false, hover, active_fill, active_fg, "Enclosing Folder (Alt+Up)").clicked() {
+        if icons::icon_button(ui, UiIcon::Up, false, pal, "Enclosing Folder (Alt+Up)").clicked() {
             app.act(Action::Up);
         }
-        if icons::icon_button(ui, UiIcon::Refresh, col(pal.text_secondary), false, hover, active_fill, active_fg, "Refresh (F5)").clicked() {
+        if icons::icon_button(ui, UiIcon::Refresh, false, pal, "Refresh (F5)").clicked() {
             app.act(Action::Refresh);
         }
         ui.add_space(3.0);
@@ -157,7 +154,7 @@ fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
         ];
         for (mode, icon) in modes {
             let tip = format!("{} ({})", mode.label(), mode.shortcut());
-            if icons::icon_button(ui, icon, col(pal.text_secondary), show_view == mode, hover, active_fill, active_fg, &tip).clicked() {
+            if icons::icon_button(ui, icon, show_view == mode, pal, &tip).clicked() {
                 app.act(Action::View(mode));
             }
         }
@@ -188,16 +185,16 @@ fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
             }
             let _ = ui.button("Folders First (global preference)").clicked();
         });
-        if icons::icon_button(ui, UiIcon::Plus, col(pal.text_secondary), false, hover, active_fill, active_fg, "New Folder (Ctrl+Shift+N)").clicked() {
+        if icons::icon_button(ui, UiIcon::Plus, false, pal, "New Folder (Ctrl+Shift+N)").clicked() {
             app.act(Action::NewFolder);
         }
-        if icons::icon_button(ui, UiIcon::Dual, col(pal.text_secondary), app.dual, hover, active_fill, active_fg, "Dual Pane (Ctrl+\\)").clicked() {
+        if icons::icon_button(ui, UiIcon::Dual, app.dual, pal, "Dual Pane (Ctrl+\\)").clicked() {
             app.act(Action::ToggleDual);
         }
-        if icons::icon_button(ui, UiIcon::Sidebar, col(pal.text_secondary), app.sidebar_open, hover, active_fill, active_fg, "Toggle Sidebar").clicked() {
+        if icons::icon_button(ui, UiIcon::Sidebar, app.sidebar_open, pal, "Toggle Sidebar").clicked() {
             app.act(Action::ToggleSidebar);
         }
-        if icons::icon_button(ui, UiIcon::Inspector, col(pal.text_secondary), app.inspector_open, hover, active_fill, active_fg, "Toggle Inspector (Ctrl+I)").clicked() {
+        if icons::icon_button(ui, UiIcon::Inspector, app.inspector_open, pal, "Toggle Inspector (Ctrl+I)").clicked() {
             app.act(Action::ToggleInspector);
         }
         let _ = pane_idx;
@@ -210,7 +207,7 @@ fn location_edit(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32
     let mut cancel = false;
     let resp = Frame::new()
         .fill(col(pal.content))
-        .stroke(Stroke::new(1.0, col(pal.accent)))
+        .stroke(Stroke::new(1.0_f32, col(pal.accent)))
         .corner_radius(CornerRadius::same(7))
         .inner_margin(Margin::symmetric(8, 3))
         .show(ui, |ui| {
@@ -318,7 +315,7 @@ fn location_bar(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32,
     let mut edit = false;
     Frame::new()
         .fill(col(pal.content))
-        .stroke(Stroke::new(1.0, col(pal.border)))
+        .stroke(Stroke::new(1.0_f32, col(pal.border)))
         .corner_radius(CornerRadius::same(7))
         .inner_margin(Margin::symmetric(8, 3))
         .show(ui, |ui| {
@@ -385,7 +382,7 @@ fn search_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
         let stroke_col = if focused { col(pal.accent) } else { col(pal.border) };
         Frame::new()
             .fill(col(pal.content))
-            .stroke(Stroke::new(1.0, stroke_col))
+            .stroke(Stroke::new(1.0_f32, stroke_col))
             .corner_radius(CornerRadius::same(7))
             .inner_margin(Margin::symmetric(8, 3))
             .show(ui, |ui| {
@@ -429,13 +426,13 @@ fn search_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
                             resp.surrender_focus();
                         }
                     }
-                    if !app.search_input.is_empty() {
-                        if icons::icon_button(ui, UiIcon::Close, col(pal.text_secondary), false, col(pal.hover), col(pal.selection), col(pal.selected_text), "Clear search").clicked() {
-                            app.search_input.clear();
-                            app.search_dirty_at = None;
-                            app.submit_search("");
-                            app.search_focus = true;
-                        }
+                    if !app.search_input.is_empty()
+                        && icons::icon_button(ui, UiIcon::Close, false, pal, "Clear search").clicked()
+                    {
+                        app.search_input.clear();
+                        app.search_dirty_at = None;
+                        app.submit_search("");
+                        app.search_focus = true;
                     }
                 });
             });
@@ -445,7 +442,7 @@ fn search_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
         let scope_label = if scope_here { "This folder" } else { "Everywhere" };
         ui.add_enabled_ui(has_search, |ui| {
             let text = format!("Scope: {scope_label}");
-            if ui.add(egui::Button::new(RichText::new(text).size(11.5).color(col(pal.text_secondary))).fill(col(pal.chrome)).stroke(Stroke::new(1.0, col(pal.border))).corner_radius(7)).on_hover_text("Search only this folder or every indexed folder").clicked() {
+            if ui.add(egui::Button::new(RichText::new(text).size(11.5).color(col(pal.text_secondary))).fill(col(pal.chrome)).stroke(Stroke::new(1.0_f32, col(pal.border))).corner_radius(7)).on_hover_text("Search only this folder or every indexed folder").clicked() {
                 app.act(Action::ToggleSearchScope);
             }
         });
@@ -613,7 +610,7 @@ fn place_icon(id: &str) -> UiIcon {
 }
 
 pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
-    let pal = app.palette.clone();
+    let pal = app.palette;
     egui::SidePanel::left("filez-sidebar")
         .resizable(true)
         .default_width(212.0)
@@ -621,7 +618,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
         .frame(
             Frame::new()
                 .fill(col(pal.sidebar))
-                .stroke(Stroke::new(1.0, col(pal.border)))
+                .stroke(Stroke::new(1.0_f32, col(pal.border)))
                 .inner_margin(Margin::symmetric(8, 8)),
         )
         .show(ctx, |ui| {
@@ -950,12 +947,12 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
 // ---------------------------------------------------------------------------
 
 pub fn status_bar(ctx: &Context, app: &mut FilezApp) {
-    let pal = app.palette.clone();
+    let pal = app.palette;
     egui::TopBottomPanel::bottom("filez-status")
         .frame(
             Frame::new()
                 .fill(col(pal.chrome))
-                .stroke(Stroke::new(1.0, col(pal.border)))
+                .stroke(Stroke::new(1.0_f32, col(pal.border)))
                 .inner_margin(Margin::symmetric(12, 4)),
         )
         .show(ctx, |ui| {
@@ -1019,7 +1016,7 @@ pub fn status_bar(ctx: &Context, app: &mut FilezApp) {
 // ---------------------------------------------------------------------------
 
 pub fn inspector(ctx: &Context, app: &mut FilezApp) {
-    let pal = app.palette.clone();
+    let pal = app.palette;
     egui::SidePanel::right("filez-inspector")
         .resizable(true)
         .default_width(306.0)
@@ -1027,7 +1024,7 @@ pub fn inspector(ctx: &Context, app: &mut FilezApp) {
         .frame(
             Frame::new()
                 .fill(col(pal.inspector))
-                .stroke(Stroke::new(1.0, col(pal.border)))
+                .stroke(Stroke::new(1.0_f32, col(pal.border)))
                 .inner_margin(Margin::symmetric(10, 10)),
         )
         .show(ctx, |ui| {
@@ -1370,7 +1367,7 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                         ui.set_height(avail.y);
                         let active = app.active_pane == 0;
                         Frame::new()
-                            .stroke(Stroke::new(if active { 2.0 } else { 1.0 }, if active { col(pal.accent) } else { col(pal.border) }))
+                            .stroke(Stroke::new(if active { 2.0 } else { 1.0_f32 }, if active { col(pal.accent) } else { col(pal.border) }))
                             .corner_radius(CornerRadius::same(7))
                             .inner_margin(Margin::same(2))
                             .show(ui, |ui| {
@@ -1395,7 +1392,7 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                         ui.set_height(avail.y);
                         let active = app.active_pane == 1;
                         Frame::new()
-                            .stroke(Stroke::new(if active { 2.0 } else { 1.0 }, if active { col(pal.accent) } else { col(pal.border) }))
+                            .stroke(Stroke::new(if active { 2.0 } else { 1.0_f32 }, if active { col(pal.accent) } else { col(pal.border) }))
                             .corner_radius(CornerRadius::same(7))
                             .inner_margin(Margin::same(2))
                             .show(ui, |ui| {
@@ -1422,7 +1419,7 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
 
 /// Shared button style for dialogs and overlays.
 pub fn small_close_button(ui: &mut Ui, pal: &ThemePalette) -> bool {
-    ui.add(egui::Button::new(RichText::new("Close").size(12.0).color(col(pal.text))).fill(col(pal.chrome)).stroke(Stroke::new(1.0, col(pal.border))).corner_radius(7)).clicked()
+    ui.add(egui::Button::new(RichText::new("Close").size(12.0).color(col(pal.text))).fill(col(pal.chrome)).stroke(Stroke::new(1.0_f32, col(pal.border))).corner_radius(7)).clicked()
 }
 
 pub fn secondary(ui: &Ui) -> Color32 {

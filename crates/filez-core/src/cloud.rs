@@ -48,7 +48,7 @@ pub fn configured_remotes() -> io::Result<Vec<RcloneRemote>> {
             remotes.push(RcloneRemote { name, provider });
         }
     }
-    remotes.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    remotes.sort_by_key(|a| a.name.to_lowercase());
     Ok(remotes)
 }
 
@@ -56,15 +56,9 @@ pub fn remotes_by_name() -> io::Result<HashMap<String, RcloneRemote>> {
     Ok(configured_remotes()?.into_iter().map(|r| (r.name.clone(), r)).collect())
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct RcloneMountManager {
     mounts: HashMap<String, Child>,
-}
-
-impl Default for RcloneMountManager {
-    fn default() -> Self {
-        Self { mounts: HashMap::new() }
-    }
 }
 
 impl RcloneMountManager {

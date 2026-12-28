@@ -6,6 +6,9 @@ use eframe::egui::{
     self, pos2, vec2, Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, TextureId,
 };
 use filez_core::model::{FileEntry, FileKind};
+use filez_core::theme::ThemePalette;
+
+use crate::theme_map::col;
 
 pub fn darken(c: Color32, f: f32) -> Color32 {
     let f = f.clamp(0.0, 1.0);
@@ -67,17 +70,17 @@ pub fn file_page(painter: &Painter, rect: Rect, base: Color32, badge: &str, syml
         pos2(left, top + h - cr),
         pos2(left, top + cr),
     ];
-    painter.add(Shape::convex_polygon(pts, body_base, Stroke::new(1.0, Color32::from_black_alpha(30))));
+    painter.add(Shape::convex_polygon(pts, body_base, Stroke::new(1.0_f32, Color32::from_black_alpha(30))));
     // Folded corner.
     let fold_pts = vec![pos2(left + w - fold, top), pos2(left + w - fold, top + fold), pos2(left + w, top + fold)];
     painter.add(Shape::convex_polygon(fold_pts, lighten(body_base, 0.42), Stroke::NONE));
     painter.line_segment(
         [pos2(left + w - fold, top), pos2(left + w - fold, top + fold)],
-        Stroke::new(1.0, Color32::from_black_alpha(28)),
+        Stroke::new(1.0_f32, Color32::from_black_alpha(28)),
     );
     painter.line_segment(
         [pos2(left + w - fold, top + fold), pos2(left + w, top + fold)],
-        Stroke::new(1.0, Color32::from_black_alpha(28)),
+        Stroke::new(1.0_f32, Color32::from_black_alpha(28)),
     );
     if !badge.is_empty() {
         let shown: String = badge.chars().take(6).collect();
@@ -95,10 +98,10 @@ pub fn file_page(painter: &Painter, rect: Rect, base: Color32, badge: &str, syml
     if symlink {
         let c = pos2(left + w * 0.80, top + h * 0.88);
         painter.circle_filled(c, s * 0.14, Color32::from_rgb(40, 178, 198));
-        painter.circle_stroke(c, s * 0.14, Stroke::new(1.4, Color32::from_white_alpha(230)));
+        painter.circle_stroke(c, s * 0.14, Stroke::new(1.4_f32, Color32::from_white_alpha(230)));
         // Tiny arrow.
-        painter.line_segment([pos2(c.x - s * 0.055, c.y + s * 0.055), pos2(c.x + s * 0.05, c.y - s * 0.05)], Stroke::new(1.6, Color32::WHITE));
-        painter.line_segment([pos2(c.x - s * 0.02, c.y - s * 0.05), pos2(c.x + s * 0.05, c.y - s * 0.05)], Stroke::new(1.6, Color32::WHITE));
+        painter.line_segment([pos2(c.x - s * 0.055, c.y + s * 0.055), pos2(c.x + s * 0.05, c.y - s * 0.05)], Stroke::new(1.6_f32, Color32::WHITE));
+        painter.line_segment([pos2(c.x - s * 0.02, c.y - s * 0.05), pos2(c.x + s * 0.05, c.y - s * 0.05)], Stroke::new(1.6_f32, Color32::WHITE));
     }
 }
 
@@ -118,7 +121,7 @@ pub fn entry_icon(
             folder_icon(painter, rect, folder);
             let c = rect.right_bottom() - vec2(rect.width() * 0.16, rect.height() * 0.16);
             painter.circle_filled(c, rect.width() * 0.13, Color32::from_rgb(40, 178, 198));
-            painter.circle_stroke(c, rect.width() * 0.13, Stroke::new(1.2, Color32::from_white_alpha(230)));
+            painter.circle_stroke(c, rect.width() * 0.13, Stroke::new(1.2_f32, Color32::from_white_alpha(230)));
             return false;
         }
         file_page(painter, rect, col_of(entry.kind_icon_color()), &entry.kind.badge(&entry.extension), true, entry.broken_symlink);
@@ -418,21 +421,18 @@ pub fn ui_icon(painter: &Painter, rect: Rect, icon: UiIcon, color: Color32) {
 pub fn icon_button(
     ui: &mut egui::Ui,
     icon: UiIcon,
-    color: Color32,
     active: bool,
-    hover_fill: Color32,
-    active_fill: Color32,
-    active_fg: Color32,
+    pal: &ThemePalette,
     tooltip: &str,
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 26.0), egui::Sense::click());
     let painter = ui.painter();
     if active {
-        painter.rect_filled(rect, egui::CornerRadius::same(6), active_fill);
+        painter.rect_filled(rect, egui::CornerRadius::same(6), col(pal.selection));
     } else if resp.hovered() {
-        painter.rect_filled(rect, egui::CornerRadius::same(6), hover_fill);
+        painter.rect_filled(rect, egui::CornerRadius::same(6), col(pal.hover));
     }
-    let fg = if active { active_fg } else { color };
+    let fg = if active { col(pal.selected_text) } else { col(pal.text_secondary) };
     let r = Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
     ui_icon(painter, r, icon, fg);
     if tooltip.is_empty() {

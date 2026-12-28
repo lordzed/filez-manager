@@ -25,14 +25,29 @@ variables:
 test:
   stage: test
   image: rust:1-bookworm
+  variables:
+    CARGO_BUILD_WARNINGS: "deny"
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends pkg-config libwayland-dev libxkbcommon-dev > /dev/null
+    - rustup component add clippy
+  script:
+    - cargo test --locked -p filez-core
+    - cargo check --locked -p filez-manager
+    - cargo clippy --locked --workspace --all-targets
+
+msrv:
+  stage: test
+  image: rust:1.91-bookworm
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
   before_script:
     - apt-get update -qq
     - apt-get install -y -qq --no-install-recommends pkg-config libwayland-dev libxkbcommon-dev > /dev/null
   script:
-    - cargo test --locked -p filez-core
-    - cargo check --locked -p filez-manager
+    - cargo check --locked --workspace --all-targets
 
 build_linux_appimage:
   stage: build

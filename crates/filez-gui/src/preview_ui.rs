@@ -37,7 +37,6 @@ fn parse_markdown(source: &str) -> Vec<MdBlock> {
     let mut heading: Option<usize> = None;
     let mut quote_depth = 0usize;
     let mut list_depth = 0usize;
-    let mut in_code = false;
     let mut next_numbers: Vec<u64> = Vec::new();
 
     for ev in Parser::new_ext(source, Options::empty()) {
@@ -55,7 +54,6 @@ fn parse_markdown(source: &str) -> Vec<MdBlock> {
                 }
                 Tag::Paragraph => {}
                 Tag::CodeBlock(_) => {
-                    in_code = true;
                     cur.clear();
                 }
                 Tag::List(start) => {
@@ -108,7 +106,6 @@ fn parse_markdown(source: &str) -> Vec<MdBlock> {
                         blocks.push(MdBlock { kind: MdKind::Code, text });
                     }
                     cur.clear();
-                    in_code = false;
                 }
                 TagEnd::List(_) => {
                     list_depth = list_depth.saturating_sub(1);
@@ -126,11 +123,7 @@ fn parse_markdown(source: &str) -> Vec<MdBlock> {
                 _ => {}
             },
             Event::Text(t) => {
-                if in_code {
-                    cur.push_str(&t);
-                } else {
-                    cur.push_str(&t);
-                }
+                cur.push_str(&t);
             }
             Event::Code(t) => {
                 cur.push_str(&t);
@@ -298,8 +291,10 @@ fn token_color(kind: TokenKind, dark: bool, pal: &ThemePalette) -> Color32 {
 }
 
 fn text_job(lines: &[Vec<Token>], pal: &ThemePalette, size: f32) -> LayoutJob {
-    let mut job = LayoutJob::default();
-    job.wrap = TextWrapping { max_width: f32::INFINITY, ..Default::default() };
+    let mut job = LayoutJob {
+        wrap: TextWrapping { max_width: f32::INFINITY, ..Default::default() },
+        ..Default::default()
+    };
     let font = FontId::monospace(size);
     for (li, line) in lines.iter().enumerate() {
         for tok in line {
@@ -420,7 +415,7 @@ pub fn preview_ui(
                     MdKind::Code => {
                         Frame::new()
                             .fill(col(pal.preview))
-                            .stroke(Stroke::new(1.0, col(pal.border)))
+                            .stroke(Stroke::new(1.0_f32, col(pal.border)))
                             .corner_radius(CornerRadius::same(6))
                             .inner_margin(Margin::same(8))
                             .show(ui, |ui| {

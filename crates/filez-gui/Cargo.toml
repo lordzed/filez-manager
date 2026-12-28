@@ -2,8 +2,12 @@
 name = "filez-gui"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Native egui/eframe desktop UI for FileZ Manager"
+
+[lints]
+workspace = true
 
 [dependencies]
 filez-core = { path = "../filez-core" }

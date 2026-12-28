@@ -5,6 +5,7 @@ members = ["crates/filez-core", "crates/filez-gui", "crates/filez-manager"]
 [workspace.package]
 version = "0.1.4"
 edition = "2021"
+rust-version = "1.91"
 license = "MIT"
 
 [workspace.dependencies]
@@ -30,6 +31,21 @@ eframe = { version = "0.31.1", default-features = false, features = ["default_fo
 egui = "0.31.1"
 clap = { version = "4", features = ["derive"] }
 ureq = { version = "3", default-features = true }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+unused_workspace_dependencies = "deny"
+unused_workspace_package_fields = "warn"
 
 [profile.release]
 opt-level = 3

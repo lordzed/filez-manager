@@ -11,7 +11,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 use walkdir::WalkDir;
@@ -230,6 +230,12 @@ fn resolve_destinations(sources: &[PathBuf], dest_dir: &Path, conflict: Conflict
     out
 }
 
+/// Recover the guard if another thread panicked while holding the lock, so a
+/// failed transfer cannot cascade into panics in the UI or queue worker.
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 struct JobControl {
     paused: Mutex<bool>,
     cv: Condvar,
@@ -246,23 +252,26 @@ impl JobControl {
         if self.cancel.load(Ordering::Relaxed) {
             return false;
         }
-        let mut paused = self.paused.lock().unwrap();
+        let mut paused = lock_unpoisoned(&self.paused);
         while *paused && !self.cancel.load(Ordering::Relaxed) {
-            let (guard, _) = self.cv.wait_timeout(paused, Duration::from_millis(40)).unwrap();
+            let (guard, _) = self
+                .cv
+                .wait_timeout(paused, Duration::from_millis(40))
+                .unwrap_or_else(PoisonError::into_inner);
             paused = guard;
         }
         !self.cancel.load(Ordering::Relaxed)
     }
 
     fn set_paused(&self, paused: bool) {
-        let mut guard = self.paused.lock().unwrap();
+        let mut guard = lock_unpoisoned(&self.paused);
         *guard = paused;
         self.cv.notify_all();
     }
 
     fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
-        let mut guard = self.paused.lock().unwrap();
+        let mut guard = lock_unpoisoned(&self.paused);
         *guard = false;
         self.cv.notify_all();
     }
@@ -346,17 +355,17 @@ impl TransferManager {
             ctl.set_paused(true);
         }
         let (lock, cv) = &*self.shared;
-        let mut shared = lock.lock().unwrap();
+        let mut shared = lock_unpoisoned(lock);
         // Keep memory bounded: drop the oldest finished jobs.
         if shared.jobs.len() > 300 {
             let finished: HashSet<u64> = shared
                 .jobs
                 .iter()
-                .filter(|j| j.lock().map(|g| g.state.is_terminal()).unwrap_or(false))
-                .map(|j| j.lock().unwrap().id)
+                .filter(|j| lock_unpoisoned(j).state.is_terminal())
+                .map(|j| lock_unpoisoned(j).id)
                 .collect();
             if !finished.is_empty() {
-                shared.jobs.retain(|j| !finished.contains(&j.lock().unwrap().id));
+                shared.jobs.retain(|j| !finished.contains(&lock_unpoisoned(j).id));
                 shared.controls.retain(|id, _| !finished.contains(id));
             }
         }
@@ -369,14 +378,19 @@ impl TransferManager {
 
     pub fn jobs(&self) -> Vec<TransferJob> {
         let (lock, _) = &*self.shared;
-        let jobs = lock.lock().unwrap().jobs.clone();
-        jobs.into_iter().filter_map(|j| j.lock().ok().map(|g| g.clone())).collect()
+        let jobs = lock_unpoisoned(lock).jobs.clone();
+        jobs.iter().map(|j| lock_unpoisoned(j).clone()).collect()
     }
 
     pub fn job(&self, id: u64) -> Option<TransferJob> {
         let (lock, _) = &*self.shared;
-        let job = lock.lock().unwrap().jobs.iter().find(|j| j.lock().map(|g| g.id == id).unwrap_or(false)).cloned()?;
-        job.lock().ok().map(|g| g.clone())
+        let job = lock_unpoisoned(lock)
+            .jobs
+            .iter()
+            .find(|j| lock_unpoisoned(j).id == id)
+            .cloned()?;
+        let job = lock_unpoisoned(&job).clone();
+        Some(job)
     }
 
     pub fn active_count(&self) -> usize {
@@ -388,7 +402,7 @@ impl TransferManager {
         if let Some(ctl) = ctl {
             ctl.set_paused(true);
             if let Some(job) = self.job_arc(id) {
-                let mut j = job.lock().unwrap();
+                let mut j = lock_unpoisoned(&job);
                 if matches!(j.state, TransferState::Running | TransferState::Queued) {
                     j.state = TransferState::Paused;
                 }
@@ -400,7 +414,7 @@ impl TransferManager {
         if let Some(ctl) = self.control(id) {
             ctl.set_paused(false);
             if let Some(job) = self.job_arc(id) {
-                let mut j = job.lock().unwrap();
+                let mut j = lock_unpoisoned(&job);
                 if j.state == TransferState::Paused {
                     j.state = TransferState::Running;
                 }
@@ -412,7 +426,7 @@ impl TransferManager {
         if let Some(ctl) = self.control(id) {
             ctl.cancel();
             if let Some(job) = self.job_arc(id) {
-                let mut j = job.lock().unwrap();
+                let mut j = lock_unpoisoned(&job);
                 if j.state == TransferState::Queued {
                     // Never started, so there is no partial work or undo to wait for.
                     j.state = TransferState::Cancelled;
@@ -425,16 +439,15 @@ impl TransferManager {
     /// Remove finished jobs from the queue panel.
     pub fn clear_finished(&self) {
         let (lock, _) = &*self.shared;
-        let mut shared = lock.lock().unwrap();
+        let mut shared = lock_unpoisoned(lock);
         let mut keep = Vec::new();
         let mut removed = Vec::new();
         for job in shared.jobs.drain(..) {
-            let terminal = job.lock().map(|j| j.state.is_terminal()).unwrap_or(true);
-            if terminal {
-                if let Ok(j) = job.lock() {
-                    removed.push(j.id);
-                }
+            let j = lock_unpoisoned(&job);
+            if j.state.is_terminal() {
+                removed.push(j.id);
             } else {
+                drop(j);
                 keep.push(job);
             }
         }
@@ -447,19 +460,23 @@ impl TransferManager {
     /// Take the undo record for a finished job exactly once.
     pub fn take_undo(&self, id: u64) -> Option<(UndoAction, String)> {
         let job = self.job_arc(id)?;
-        let mut j = job.lock().ok()?;
+        let mut j = lock_unpoisoned(&job);
         let action = j.undo.take()?;
         Some((action, j.undo_description.clone()))
     }
 
     fn control(&self, id: u64) -> Option<Arc<JobControl>> {
         let (lock, _) = &*self.shared;
-        lock.lock().unwrap().controls.get(&id).cloned()
+        lock_unpoisoned(lock).controls.get(&id).cloned()
     }
 
     fn job_arc(&self, id: u64) -> Option<Arc<Mutex<TransferJob>>> {
         let (lock, _) = &*self.shared;
-        lock.lock().unwrap().jobs.iter().find(|j| j.lock().map(|g| g.id == id).unwrap_or(false)).cloned()
+        lock_unpoisoned(lock)
+            .jobs
+            .iter()
+            .find(|j| lock_unpoisoned(j).id == id)
+            .cloned()
     }
 }
 
@@ -467,7 +484,7 @@ impl Drop for TransferManager {
     fn drop(&mut self) {
         let (lock, cv) = &*self.shared;
         let controls: Vec<Arc<JobControl>> = {
-            let mut shared = lock.lock().unwrap();
+            let mut shared = lock_unpoisoned(lock);
             shared.shutdown = true;
             shared.controls.values().cloned().collect()
         };
@@ -496,7 +513,7 @@ fn worker_loop(shared: Arc<(Mutex<Shared>, Condvar)>, trash: TrashStore) {
     let (lock, cv) = &*shared;
     loop {
         let next = {
-            let mut guard = lock.lock().unwrap();
+            let mut guard = lock_unpoisoned(lock);
             loop {
                 if guard.shutdown {
                     return;
@@ -504,7 +521,7 @@ fn worker_loop(shared: Arc<(Mutex<Shared>, Condvar)>, trash: TrashStore) {
                 if let Some(job) = guard.queue.pop_front() {
                     break job;
                 }
-                guard = cv.wait(guard).unwrap();
+                guard = cv.wait(guard).unwrap_or_else(PoisonError::into_inner);
             }
         };
         let (job, ctl) = next;
@@ -975,7 +992,7 @@ fn execute_job(job: Arc<Mutex<TransferJob>>, ctl: Arc<JobControl>, trash: TrashS
             j.finished_at = Some(now_unix());
             return;
         }
-        let paused_at_start = *ctl.paused.lock().unwrap();
+        let paused_at_start = *lock_unpoisoned(&ctl.paused);
         j.state = if paused_at_start { TransferState::Paused } else { TransferState::Running };
         j.started_at = now_unix();
         (j.kind, j.sources.clone(), j.destinations.clone(), j.conflict, j.verify, j.dest_dir.clone())

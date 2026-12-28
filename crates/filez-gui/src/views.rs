@@ -164,7 +164,7 @@ fn typeahead_chip(ui: &mut Ui, app: &FilezApp, tab_idx: usize, pane: usize, pal:
     );
     let painter = ui.painter();
     painter.rect_filled(chip_rect, CornerRadius::same(13), alpha(col(pal.chrome), 240));
-    painter.rect_stroke(chip_rect, CornerRadius::same(13), Stroke::new(1.0, col(pal.accent)), StrokeKind::Inside);
+    painter.rect_stroke(chip_rect, CornerRadius::same(13), Stroke::new(1.0_f32, col(pal.accent)), StrokeKind::Inside);
     painter.galley(pos2(chip_rect.left() + 10.0, chip_rect.center().y - galley.size().y * 0.5), galley, col(pal.text));
 }
 
@@ -303,7 +303,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
     let bg = mix(col(pal.content), col(pal.chrome), 0.75);
     ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
     let line_y = rect.bottom() - 0.5;
-    ui.painter().line_segment([pos2(rect.left(), line_y), pos2(rect.right(), line_y)], Stroke::new(1.0, col(pal.border)));
+    ui.painter().line_segment([pos2(rect.left(), line_y), pos2(rect.right(), line_y)], Stroke::new(1.0_f32, col(pal.border)));
 
     let sorting = app.resolved_for_tab(pane, tab_idx).sort;
     let text_color = col(pal.text_secondary);
@@ -368,16 +368,22 @@ fn tag_dot(tag: Option<&str>) -> Color32 {
     }
 }
 
-fn paint_list_row(
-    ui: &mut Ui,
-    app: &mut FilezApp,
+#[derive(Clone, Copy)]
+struct RowTarget {
     pane: usize,
     tab_idx: usize,
     idx: usize,
+}
+
+fn paint_list_row(
+    ui: &mut Ui,
+    app: &mut FilezApp,
+    target: RowTarget,
     rect: Rect,
     pal: &ThemePalette,
     cols: ListCols,
 ) {
+    let RowTarget { pane, tab_idx, idx } = target;
     let Some(entry) = app.panes[pane].tabs.get(tab_idx).and_then(|t| t.entries.get(idx)).cloned() else { return };
     let cwd = app.panes[pane].tabs.get(tab_idx).map(|t| t.cwd.clone()).unwrap_or_default();
     let (selected, is_cursor) = match app.panes[pane].tabs.get(tab_idx) {
@@ -401,7 +407,7 @@ fn paint_list_row(
         painter.rect_filled(rect, CornerRadius::ZERO, fill);
     }
     if is_cursor {
-        painter.rect_stroke(rect.shrink(1.0), CornerRadius::same(5), Stroke::new(1.0, col(pal.accent)), StrokeKind::Inside);
+        painter.rect_stroke(rect.shrink(1.0), CornerRadius::same(5), Stroke::new(1.0_f32, col(pal.accent)), StrokeKind::Inside);
     }
     let fg = if selected { col(pal.selected_text) } else { col(pal.text) };
     let fg2 = if selected { alpha(col(pal.selected_text), 210) } else { col(pal.text_secondary) };
@@ -529,7 +535,7 @@ fn show_list(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal: 
         for idx in range {
             let (rect, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
             lasso_row_rects.push((idx, rect));
-            paint_list_row(ui, app, pane, tab_idx, idx, rect, pal, cols);
+            paint_list_row(ui, app, RowTarget { pane, tab_idx, idx }, rect, pal, cols);
         }
     });
     // Empty space below the rows still answers right-clicks.
@@ -550,7 +556,7 @@ fn show_list(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal: 
         if lasso_pane == pane && lasso_tab == tab_idx {
             let rect = egui::Rect::from_two_pos(start, end);
             ui.painter().rect_filled(rect, CornerRadius::same(3), alpha(col(pal.accent), 28));
-            ui.painter().rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0, col(pal.accent)), StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0_f32, col(pal.accent)), StrokeKind::Inside);
         }
     }
     if bg.drag_stopped() {
@@ -666,7 +672,15 @@ fn show_icons(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal:
                     vec2(cell_w, tile_h),
                 );
                 lasso_tile_rects.push((idx, tile_rect));
-                paint_icon_tile(ui, app, pane, tab_idx, idx, tile_rect, pal, icon_px, folder);
+                paint_icon_tile(
+                    ui,
+                    app,
+                    RowTarget { pane, tab_idx, idx },
+                    tile_rect,
+                    pal,
+                    icon_px,
+                    folder,
+                );
             }
         }
     });
@@ -687,7 +701,7 @@ fn show_icons(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal:
         if lasso_pane == pane && lasso_tab == tab_idx {
             let rect = egui::Rect::from_two_pos(start, end);
             ui.painter().rect_filled(rect, CornerRadius::same(3), alpha(col(pal.accent), 28));
-            ui.painter().rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0, col(pal.accent)), StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0_f32, col(pal.accent)), StrokeKind::Inside);
         }
     }
     if bg.drag_stopped() {
@@ -715,18 +729,16 @@ fn show_icons(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal:
     typeahead_chip(ui, app, tab_idx, pane, pal);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn paint_icon_tile(
     ui: &mut Ui,
     app: &mut FilezApp,
-    pane: usize,
-    tab_idx: usize,
-    idx: usize,
+    target: RowTarget,
     tile_rect: Rect,
     pal: &ThemePalette,
     icon_px: f32,
     folder: Color32,
 ) {
+    let RowTarget { pane, tab_idx, idx } = target;
     let Some(entry) = app.panes[pane].tabs.get(tab_idx).and_then(|t| t.entries.get(idx)).cloned() else { return };
     let cwd = app.panes[pane].tabs.get(tab_idx).map(|t| t.cwd.clone()).unwrap_or_default();
     let (selected, is_cursor) = match app.panes[pane].tabs.get(tab_idx) {
@@ -751,7 +763,7 @@ fn paint_icon_tile(
         painter.rect_stroke(
             plate,
             CornerRadius::same(9),
-            Stroke::new(1.3, col(pal.accent)),
+            Stroke::new(1.3_f32, col(pal.accent)),
             StrokeKind::Inside,
         );
     }
@@ -950,7 +962,7 @@ fn show_columns(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
                     let is_current = ci + 1 == n_cols;
                     let active_child = columns.get(ci + 1).map(|(d, _)| d.clone());
                     let bg = if is_current { col(pal.content) } else { mix(col(pal.content), col(pal.sidebar), 0.55) };
-                    let stroke = if is_current { Stroke::new(1.0, col(pal.accent)) } else { Stroke::new(1.0, col(pal.border)) };
+                    let stroke = if is_current { Stroke::new(1.0_f32, col(pal.accent)) } else { Stroke::new(1.0_f32, col(pal.border)) };
                     ui.allocate_ui_with_layout(vec2(col_w, total_h), egui::Layout::top_down(Align::Min), |ui| {
                         ui.set_width(col_w);
                         ui.set_height(total_h);
@@ -1018,7 +1030,7 @@ fn show_columns(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
                                             painter.rect_filled(rect, CornerRadius::same(5), fill);
                                         }
                                         if is_cursor {
-                                            painter.rect_stroke(rect.shrink(1.0), CornerRadius::same(5), Stroke::new(1.0, col(pal.accent)), StrokeKind::Inside);
+                                            painter.rect_stroke(rect.shrink(1.0), CornerRadius::same(5), Stroke::new(1.0_f32, col(pal.accent)), StrokeKind::Inside);
                                         }
                                         let fg = if selected { col(pal.selected_text) } else { col(pal.text) };
                                         let cy = rect.center().y;
@@ -1070,7 +1082,7 @@ fn show_columns(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
                     ui.set_height(total_h);
                     egui::Frame::new()
                         .fill(prev_bg)
-                        .stroke(Stroke::new(1.0, col(pal.border)))
+                        .stroke(Stroke::new(1.0_f32, col(pal.border)))
                         .corner_radius(CornerRadius::same(8))
                         .inner_margin(egui::Margin::same(10))
                         .show(ui, |ui| {
@@ -1207,7 +1219,7 @@ fn show_gallery(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
         let inner_h = (ui.available_height() - 2.0).max(80.0);
         egui::Frame::new()
             .fill(col(pal.preview))
-            .stroke(Stroke::new(1.0, col(pal.border)))
+            .stroke(Stroke::new(1.0_f32, col(pal.border)))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
@@ -1261,7 +1273,7 @@ fn show_gallery(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
     // images stay responsive while the strip is scrolled horizontally.
     let strip_frame = egui::Frame::new()
         .fill(mix(col(pal.content), col(pal.sidebar), 0.55))
-        .stroke(Stroke::new(1.0, col(pal.border)))
+        .stroke(Stroke::new(1.0_f32, col(pal.border)))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::same(5));
     strip_frame.show(ui, |ui| {
@@ -1304,7 +1316,7 @@ fn show_gallery(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
                     painter.rect_filled(tile_rect, CornerRadius::same(8), fill);
                 }
                 if is_cursor {
-                    painter.rect_stroke(tile_rect, CornerRadius::same(8), Stroke::new(1.3, col(pal.accent)), StrokeKind::Inside);
+                    painter.rect_stroke(tile_rect, CornerRadius::same(8), Stroke::new(1.3_f32, col(pal.accent)), StrokeKind::Inside);
                 }
                 let thumb_rect = Rect::from_min_size(
                     tile_rect.min + vec2(8.0, 6.0),
@@ -1576,7 +1588,7 @@ fn show_disk_usage(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize,
                 } else if hovered {
                     (1.4, Color32::from_white_alpha(190))
                 } else {
-                    (1.0, Color32::from_black_alpha(60))
+                    (1.0_f32, Color32::from_black_alpha(60))
                 };
                 painter.rect_stroke(r, CornerRadius::same(3), Stroke::new(stroke_w, stroke_c), StrokeKind::Inside);
 
@@ -1599,7 +1611,7 @@ fn show_disk_usage(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize,
                 }
             }
         }
-        painter.rect_stroke(canvas_rect, CornerRadius::same(8), Stroke::new(1.0, col(pal.border)), StrokeKind::Inside);
+        painter.rect_stroke(canvas_rect, CornerRadius::same(8), Stroke::new(1.0_f32, col(pal.border)), StrokeKind::Inside);
 
         // Hover tooltip and clicks.
         let hovered_item: Option<&TmItem> = canvas_hover.and_then(|i| snap.items.get(i));
@@ -1644,7 +1656,7 @@ fn show_disk_usage(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize,
                 ui.set_height(area_h);
                 egui::Frame::new()
                     .fill(col(pal.sidebar))
-                    .stroke(Stroke::new(1.0, col(pal.border)))
+                    .stroke(Stroke::new(1.0_f32, col(pal.border)))
                     .corner_radius(CornerRadius::same(8))
                     .inner_margin(egui::Margin::same(8))
                     .show(ui, |ui| {

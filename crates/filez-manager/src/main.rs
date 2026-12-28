@@ -161,7 +161,7 @@ fn list_themes() -> ExitCode {
     for t in &catalog {
         outln!("{:<26} {:<24} {}", t.id, t.name, t.comment);
     }
-    if catalog.iter().all(|t| t.id != "") {
+    if catalog.iter().all(|t| !t.id.is_empty()) {
         outln!("\nDrop custom theme JSON files into {}", util::display_path(&paths.themes_dir()));
     }
     ExitCode::SUCCESS

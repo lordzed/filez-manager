@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FrecencyEntry {
     pub count: u32,
     pub last_used: u64,
@@ -13,6 +14,7 @@ pub struct FrecencyEntry {
 /// A small persistent usage table. Scores decay with age (half-life style
 /// buckets matching Finder habits): fresh visits count up to 4x, old ones fade.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Frecency {
     entries: HashMap<String, FrecencyEntry>,
 }
@@ -43,7 +45,7 @@ impl Frecency {
             .iter()
             .map(|(k, e)| (PathBuf::from(k), score(e, now)))
             .collect();
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0)));
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         scored.truncate(limit);
         scored
     }
@@ -69,7 +71,7 @@ impl Frecency {
             return;
         }
         let mut scored: Vec<(String, f64)> = self.entries.iter().map(|(k, e)| (k.clone(), score(e, now))).collect();
-        scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        scored.sort_by(|a, b| b.1.total_cmp(&a.1));
         scored.truncate(keep);
         let keep_keys: std::collections::HashSet<String> = scored.into_iter().map(|(k, _)| k).collect();
         self.entries.retain(|k, _| keep_keys.contains(k));
