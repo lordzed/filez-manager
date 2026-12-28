@@ -1374,7 +1374,10 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                             .corner_radius(CornerRadius::same(7))
                             .inner_margin(Margin::same(2))
                             .show(ui, |ui| {
-                                let resp = ui.allocate_response(ui.available_size(), Sense::click());
+                                // Register a non-consuming activation hit area so the file view
+                                // still gets the frame's full layout space.
+                                let pane_rect = ui.available_rect_before_wrap();
+                                let resp = ui.interact(pane_rect, ui.id().with(("pane-activate", 0usize)), Sense::click());
                                 if resp.clicked() { app.active_pane = 0; }
                                 let (drop_inner, payload) = ui.dnd_drop_zone::<InternalDragPayload, ()>(Frame::new(), |ui| {
                                     views::show_pane(ui, app, 0);
@@ -1396,7 +1399,8 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                             .corner_radius(CornerRadius::same(7))
                             .inner_margin(Margin::same(2))
                             .show(ui, |ui| {
-                                let resp = ui.allocate_response(ui.available_size(), Sense::click());
+                                let pane_rect = ui.available_rect_before_wrap();
+                                let resp = ui.interact(pane_rect, ui.id().with(("pane-activate", 1usize)), Sense::click());
                                 if resp.clicked() { app.active_pane = 1; }
                                 let (drop_inner, payload) = ui.dnd_drop_zone::<InternalDragPayload, ()>(Frame::new(), |ui| {
                                     views::show_pane(ui, app, 1);
