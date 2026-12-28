@@ -833,12 +833,11 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                             "purple" => ("Purple", egui::Color32::from_rgb(170, 105, 215)),
                             _ => continue,
                         };
-                        let active = app.active_tag.as_deref() == Some(tag.as_str());
+                        let active = app.active_tab().tag_filter.as_deref() == Some(tag.as_str());
                         let resp = side_item(ui, &pal, UiIcon::Check, label, active, None);
                         ui.painter().circle_filled(egui::pos2(resp.rect.right() - 14.0, resp.rect.center().y), 5.0, dot);
                         if resp.clicked() {
-                            app.active_tag = if active { None } else { Some(tag.clone()) };
-                            app.refresh_active(false);
+                            app.toggle_tag_filter(&tag);
                         }
                     }
                     ui.add_space(6.0);

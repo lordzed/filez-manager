@@ -226,6 +226,7 @@ fn entry_menu(ui: &mut Ui, app: &mut FilezApp, pane: usize, entry: &FileEntry, s
             if ui.button(label).clicked() {
                 app.prefs.set_color_tag(&entry.path, color);
                 app.save_prefs();
+                app.refresh_tag_filters();
                 ui.close_menu();
             }
         }

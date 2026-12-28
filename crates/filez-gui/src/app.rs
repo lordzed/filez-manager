@@ -115,7 +115,6 @@ pub struct FilezApp {
     pub update_status: Option<Result<Option<filez_core::updater::UpdateInfo>, String>>,
     pub update_downloading: bool,
     pub lasso: Option<(usize, usize, egui::Pos2, egui::Pos2)>,
-    pub active_tag: Option<String>,
 
     // Sizes
     pub dir_sizes: HashMap<PathBuf, u64>,
@@ -324,7 +323,6 @@ impl FilezApp {
             update_status: None,
             update_downloading: false,
             lasso: None,
-            active_tag: None,
             dir_sizes: HashMap::new(),
             size_inflight: HashSet::new(),
             size_tx,
@@ -586,7 +584,6 @@ impl FilezApp {
     // -----------------------------------------------------------------------
 
     pub fn navigate(&mut self, pane: usize, path: &Path, record: bool) {
-        self.active_tag = None;
         let cleaned = util::clean_path(&util::expand_tilde(&path.to_string_lossy()));
         if !cleaned.is_dir() {
             self.push_toast(format!("Can’t open “{}”: not a folder", util::display_path(&cleaned)), ToastKind::Error);
@@ -598,6 +595,7 @@ impl FilezApp {
             let tab = &mut self.panes[pane].tabs[idx];
             tab.cwd = canonical.clone();
             tab.search = None;
+            tab.tag_filter = None;
             tab.typeahead_clear();
             tab.preview_dir = None;
             tab.selection.clear();
@@ -668,11 +666,10 @@ impl FilezApp {
         } else {
             let hidden = self.prefs.hidden_files;
             let sizes = &self.dir_sizes;
+            let prefs = &self.prefs;
             let tab = &mut self.panes[pane].tabs[idx];
             load_folder(tab, hidden, &rv.sort, sizes);
-            if let Some(tag) = self.active_tag.clone() {
-                tab.entries.retain(|entry| self.prefs.color_tag(&entry.path) == Some(tag.as_str()));
-            }
+            tab.apply_tag_filter(prefs);
         }
         if self.prefs.folder_sizes && !searching {
             self.request_sizes_in_tab(pane, idx, force_sizes);
@@ -691,6 +688,30 @@ impl FilezApp {
         let p = self.active_pane;
         let t = self.panes[p].active;
         self.refresh_tab(p, t, force_sizes);
+    }
+
+    /// Toggle the sidebar color-tag filter for the active tab.
+    pub fn toggle_tag_filter(&mut self, tag: &str) {
+        let pane = self.active_pane;
+        let idx = self.panes[pane].active;
+        let Some(tab) = self.panes[pane].tabs.get_mut(idx) else { return };
+        tab.tag_filter = if tab.tag_filter.as_deref() == Some(tag) {
+            None
+        } else {
+            Some(tag.to_string())
+        };
+        self.refresh_tab(pane, idx, false);
+    }
+
+    /// Re-apply active tag filters after a file's color tag changes.
+    pub fn refresh_tag_filters(&mut self) {
+        for p in 0..2 {
+            for t in 0..self.panes[p].tabs.len() {
+                if self.panes[p].tabs[t].tag_filter.is_some() {
+                    self.refresh_tab(p, t, false);
+                }
+            }
+        }
     }
 
     pub fn request_sizes_in_tab(&mut self, pane: usize, idx: usize, force: bool) {
@@ -843,7 +864,10 @@ impl FilezApp {
             self.index.search(&q, root, 3000)
         };
         let total_size = filez_core::search::total_size(&docs);
-        let entries = docs_to_entries(&docs);
+        let mut entries = docs_to_entries(&docs);
+        if let Some(tag) = self.panes[pane].tabs[idx].tag_filter.clone() {
+            entries.retain(|entry| self.prefs.color_tag(&entry.path) == Some(tag.as_str()));
+        }
         self.panes[pane].tabs[idx].search = Some(SearchTab {
             raw,
             query: q,

@@ -11,7 +11,7 @@ use filez_core::batch_rename::RenameOptions;
 use filez_core::model::{self, FileEntry};
 use filez_core::model::{SortKey, SortSpec};
 use filez_core::ops::{ConflictChoice, ConflictInfo, TransferKind};
-use filez_core::prefs::ViewMode;
+use filez_core::prefs::{Prefs, ViewMode};
 use filez_core::search::{SearchQuery, SearchDoc};
 use filez_core::trash::TrashItem;
 use filez_core::util;
@@ -175,6 +175,8 @@ pub struct Tab {
     pub typeahead_at: f64,
     pub last_cols: usize,
     pub preview_dir: Option<(PathBuf, Vec<String>)>,
+    /// Sidebar color-tag filter applied to this tab only.
+    pub tag_filter: Option<String>,
 }
 
 impl Tab {
@@ -195,7 +197,23 @@ impl Tab {
             typeahead_at: -100.0,
             last_cols: 1,
             preview_dir: None,
+            tag_filter: None,
         }
+    }
+
+    /// Keep only entries matching this tab's active color-tag filter, preserving
+    /// selection and cursor only where the matching entries still exist.
+    pub fn apply_tag_filter(&mut self, prefs: &Prefs) {
+        let Some(tag) = self.tag_filter.as_deref() else { return };
+        let prev_sel = self.selection.clone();
+        let prev_cursor = self.cursor.and_then(|i| self.entries.get(i)).map(|e| e.path.clone());
+        self.entries.retain(|entry| prefs.color_tag(&entry.path) == Some(tag));
+        self.selection = self.entries.iter().filter(|e| prev_sel.contains(&e.path)).map(|e| e.path.clone()).collect();
+        self.cursor = prev_cursor
+            .and_then(|p| self.entries.iter().position(|e| e.path == p))
+            .or(if self.entries.is_empty() { None } else { Some(0) });
+        self.anchor = self.cursor;
+        self.scroll_to = self.cursor;
     }
 
     pub fn title(&self) -> String {
@@ -873,4 +891,46 @@ pub fn command_defs() -> Vec<CommandDef> {
         add(Action::ClearRecentFolders, "Clear Recent Folders", "Tools", String::new());
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tag_filter_is_per_tab_and_reloads_unfiltered_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let red = dir.path().join("red.txt");
+        let plain = dir.path().join("plain.txt");
+        std::fs::write(&red, "red").unwrap();
+        std::fs::write(&plain, "plain").unwrap();
+
+        let mut prefs = Prefs::default();
+        prefs.set_color_tag(&red, "red");
+
+        let mut tab = Tab::new(1, dir.path());
+        let sort = SortSpec::default();
+        load_folder(&mut tab, true, &sort, &HashMap::new());
+        assert_eq!(tab.entries.len(), 2);
+        tab.selection.insert(plain.clone());
+        tab.cursor = Some(tab.entries.iter().position(|e| e.path == plain).unwrap());
+
+        tab.tag_filter = Some("red".into());
+        tab.apply_tag_filter(&prefs);
+        assert_eq!(tab.entries.len(), 1);
+        assert_eq!(tab.entries[0].path, red);
+        assert!(tab.selection.is_empty());
+        assert_eq!(tab.cursor, Some(0));
+
+        let mut other = Tab::new(2, dir.path());
+        assert!(other.tag_filter.is_none());
+        load_folder(&mut other, true, &sort, &HashMap::new());
+        other.apply_tag_filter(&prefs);
+        assert_eq!(other.entries.len(), 2);
+
+        tab.tag_filter = None;
+        load_folder(&mut tab, true, &sort, &HashMap::new());
+        tab.apply_tag_filter(&prefs);
+        assert_eq!(tab.entries.len(), 2);
+    }
 }
