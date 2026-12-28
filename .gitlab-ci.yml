@@ -58,7 +58,7 @@ build_linux_appimage:
     - apt-get update -qq
     - >-
       apt-get install -y -qq --no-install-recommends
-      ca-certificates curl file librsvg2-bin libgl1-mesa-dev libx11-dev libxkbcommon-dev
+      ca-certificates curl file libgl1-mesa-dev libx11-dev libxkbcommon-dev
       libwayland-dev libxcursor-dev libxi-dev libxrandr-dev libfontconfig1-dev
       > /dev/null
   script:
@@ -70,17 +70,16 @@ build_linux_appimage:
       rm -rf "$APPDIR" dist
       mkdir -p "$APPDIR/usr/bin" \
                "$APPDIR/usr/share/applications" \
-               "$APPDIR/usr/share/icons/hicolor/scalable/apps" \
-               "$APPDIR/usr/share/icons/hicolor/256x256/apps" \
                dist
       install -m755 target/release/filez-manager "$APPDIR/usr/bin/filez-manager"
       install -m644 packaging/filez-manager.desktop "$APPDIR/filez-manager.desktop"
       install -m644 packaging/filez-manager.desktop "$APPDIR/usr/share/applications/filez-manager.desktop"
-      install -m644 packaging/filez-manager.svg "$APPDIR/filez-manager.svg"
-      install -m644 packaging/filez-manager.svg "$APPDIR/usr/share/icons/hicolor/scalable/apps/filez-manager.svg"
+      for size in 16 24 32 48 64 128 256 512 1024; do
+        install -Dm644 "packaging/hicolor/${size}x${size}/apps/filez-manager.png" \
+          "$APPDIR/usr/share/icons/hicolor/${size}x${size}/apps/filez-manager.png"
+      done
       # appimagetool wants a PNG in the AppDir root to derive .DirIcon from.
-      rsvg-convert -w 256 -h 256 packaging/filez-manager.svg -o "$APPDIR/filez-manager.png"
-      install -m644 "$APPDIR/filez-manager.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/filez-manager.png"
+      install -m644 packaging/hicolor/256x256/apps/filez-manager.png "$APPDIR/filez-manager.png"
       cat > "$APPDIR/AppRun" <<'APPRUN'
       #!/bin/sh
       HERE="$(dirname "$(readlink -f "$0")")"

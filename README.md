@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="packaging/filez-manager.png" alt="FileZ Manager icon" width="180">
+</p>
+
 # FileZ Manager for Linux
 
 A fast, keyboard-first, native file manager for Linux, written in **Rust**.
@@ -117,10 +121,11 @@ PREFIX=/usr/local sudo sh packaging/install.sh
 The script checks for Cargo, builds the release binary and uses `install -D`
 to copy it to `$PREFIX/bin`, `filez-manager.desktop` to
 `$PREFIX/share/applications` (registered for folders via `inode/directory`) and
-the layered SVG icon to `$PREFIX/share/icons/hicolor/scalable/apps`. It then
-refreshes the desktop/icon caches when those tools exist. `DESTDIR` is
-supported for distribution packaging (for example
-`DESTDIR=/tmp/stage PREFIX=/usr sh packaging/install.sh`).
+the PNG icon set (16×16 through 1024×1024) to
+`$PREFIX/share/icons/hicolor/<size>x<size>/apps`. It then refreshes the
+desktop/icon caches when those tools exist. `DESTDIR` is supported for
+distribution packaging (for example `DESTDIR=/tmp/stage PREFIX=/usr sh
+packaging/install.sh`).
 
 ## Command line
 

@@ -13,7 +13,7 @@ PREFIX=${PREFIX:-"$HOME/.local"}
 DESTDIR=${DESTDIR:-}
 BIN_DIR="$DESTDIR$PREFIX/bin"
 APP_DIR="$DESTDIR$PREFIX/share/applications"
-ICON_DIR="$DESTDIR$PREFIX/share/icons/hicolor/scalable/apps"
+ICON_BASE="$DESTDIR$PREFIX/share/icons/hicolor"
 
 if ! command -v cargo >/dev/null 2>&1; then
     echo "error: cargo was not found. Install Rust from https://rustup.rs and try again." >&2
@@ -25,7 +25,10 @@ cargo build --release --manifest-path "$ROOT/Cargo.toml" -p filez-manager
 
 install -Dm755 "$ROOT/target/release/filez-manager" "$BIN_DIR/filez-manager"
 install -Dm644 "$ROOT/packaging/filez-manager.desktop" "$APP_DIR/filez-manager.desktop"
-install -Dm644 "$ROOT/packaging/filez-manager.svg" "$ICON_DIR/filez-manager.svg"
+for size in 16 24 32 48 64 128 256 512 1024; do
+    install -Dm644 "$ROOT/packaging/hicolor/${size}x${size}/apps/filez-manager.png" \
+        "$ICON_BASE/${size}x${size}/apps/filez-manager.png"
+done
 
 # Refresh desktop caches when the tools are available. Failures here are benign.
 if [ -z "$DESTDIR" ]; then
@@ -41,7 +44,7 @@ echo
 echo "Installed FileZ Manager:"
 echo "  binary : $BIN_DIR/filez-manager"
 echo "  menu   : $APP_DIR/filez-manager.desktop"
-echo "  icon   : $ICON_DIR/filez-manager.svg"
+echo "  icons  : $ICON_BASE"
 case ":$PATH:" in
     *":$PREFIX/bin:"*) ;;
     *)
