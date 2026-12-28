@@ -1,6 +1,6 @@
 # Release pipeline for FileZ Manager.
 #
-# Pushing a version tag (for example `v0.1.4`) builds:
+# Pushing a version tag (for example `v0.1.5`) builds:
 #   - a Linux x86_64 AppImage on GitLab's hosted Linux runner
 # and publishes it on a GitLab Release for that tag.
 #

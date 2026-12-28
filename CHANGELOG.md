@@ -2,6 +2,22 @@
 
 All notable changes to FileZ Manager are documented here.
 
+## [0.1.5] - 2026-12-28
+
+### Added
+- Tabbed Settings dialog with dedicated sections.
+- Drag-and-drop copy and move for files across tabs and both panes (copy by default; hold `Shift` to move).
+- New PNG/ICO application artwork, a multi-size Linux hicolor icon set, and a centered icon in the README.
+
+### Fixed
+- Color-tag sidebar filters are now scoped per tab and clear when navigating, so files no longer disappear after switching folders.
+- Dual-pane layout regression.
+- Hardened file-operation and preference handling, including stricter workspace lints.
+
+### Changed
+- Minimum supported Rust version is now 1.91.
+- Release packaging and documentation now target the Linux x86_64 AppImage only.
+
 ## [0.1.4] - 2026-12-27
 
 ### Added

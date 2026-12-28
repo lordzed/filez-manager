@@ -77,18 +77,17 @@ crates/
 
 Tagged releases are published on the
 [GitLab releases page](https://gitlab.com/lzzed07/filez-manager/-/releases).
-The pipeline in `.gitlab-ci.yml` builds both files on GitLab's hosted runners:
+The pipeline in `.gitlab-ci.yml` builds a single Linux x86_64 AppImage on
+GitLab's hosted Linux runner:
 
-- **Windows x64**: `filez-manager-<tag>-windows-x64.zip` — extract it and run
-  `filez-manager.exe`. Portable, no installer.
-- **Linux x86_64 AppImage**: `filez-manager-<tag>-x86_64.AppImage` — run
-  `chmod +x filez-manager-*.AppImage`, then launch it from an X11 or Wayland
-  desktop with OpenGL. It is built on Debian Bookworm, so it needs glibc 2.36
-  or newer on the target system.
+- **Linux x86_64 AppImage**: `filez.v<version>-linux-x86_64.AppImage` — run
+  `chmod +x filez.v*-linux-x86_64.AppImage`, then launch it from an X11 or
+  Wayland desktop with OpenGL. It is built on Debian Bookworm, so it needs
+  glibc 2.36 or newer on the target system.
 
-Pushing a version tag (for example `git tag v0.1.0 && git push origin v0.1.0`)
-runs the builds and creates the release automatically; branch pushes do not
-start a pipeline.
+Pushing a version tag (for example `git tag v0.1.5 && git push origin v0.1.5`)
+runs the Linux AppImage build and creates the release automatically; branch
+pushes do not start a pipeline.
 
 ## Building
 
@@ -236,11 +235,10 @@ trash and launch duplicate finding.
   convenience, which is how the GUI was smoke-tested.
 - This repository was developed on Windows and cross-compiled with
   `cargo check --workspace --target x86_64-unknown-linux-gnu` (it passes with
-  zero warnings). The Windows package has been smoke-tested on Windows. The
-  Linux AppImage is built and inspected in CI, but neither the AppImage nor the
-  desktop launcher or `install.sh` have been run inside a Linux desktop session
-  by the maintainer; treat first-run desktop details as needing a real Linux
-  verification pass.
+  zero warnings). The Linux AppImage is built and inspected in CI, but neither
+  the AppImage nor the desktop launcher or `install.sh` have been run inside a
+  Linux desktop session by the maintainer; treat first-run desktop details as
+  needing a real Linux verification pass.
 - This is **not full parity** with the Swift macOS app. Implemented scope is
   described above. Not implemented:
   - Spotlight/macOS-only metadata queries (`camera:`, `width:`, `duration:`)
