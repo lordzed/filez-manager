@@ -23,8 +23,10 @@ crates/
   treemap), one shortcut apart (`Ctrl+1` … `Ctrl+5`). Per-folder view, sort
   and icon-size overrides are remembered.
 - **Dual panes & tabs** — toggle a second pane (`Ctrl+\`), open tabs
-  (`Ctrl+T`), jump to a location with `Ctrl+L`, and save whole dual-pane
-  sessions as named workspaces.
+  (`Ctrl+T`), drag files onto a tab or into the other pane to copy them (hold
+  `Shift` to move), jump to a location with `Ctrl+L`, and save whole dual-pane
+  sessions as named workspaces. Files dropped from other applications copy
+  into the active pane.
 - **Command palette** — `Ctrl+K` fuzzy-searches every command, saved search,
   workspace and recent folder; arrow keys move, `Enter` runs.
 - **Search that keeps up** — a background index of your home folder (and
@@ -193,6 +195,7 @@ reference generated from the same command table.
 | `Space` | Quick Look (`Esc` or `Space` closes) |
 | `F2` / `Shift+F2` | Rename / Batch Rename |
 | `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+D` | Copy, Cut, Paste, Duplicate |
+| Drag onto a tab or pane / `Shift` + drag | Copy / move files |
 | `Delete` / `Shift+Delete` | Move to Trash / Delete permanently |
 | `Ctrl+Z` | Undo last operation |
 | `Ctrl+Shift+N` | New folder |
@@ -241,7 +244,6 @@ trash and launch duplicate finding.
     e-books, 3D models, fonts, notebooks, HAR/SQLite/Parquet/etc. (Linux
     previews cover text/code, Markdown, JSON, CSV, images, SVG, archive
     listing, and metadata for other types);
-  - native drag-and-drop between panes or from other applications;
   - encrypted SQLCipher index (the index here is a local gzip JSON snapshot),
     Sparkle-style auto-update, iCloud sync, Shortcuts/Automator actions and
     Finder extensions;
