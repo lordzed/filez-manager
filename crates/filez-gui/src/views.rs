@@ -44,7 +44,7 @@ pub fn show_pane(ui: &mut Ui, app: &mut FilezApp, pane: usize) {
     if searching && view == ViewMode::DiskUsage {
         view = ViewMode::List;
     }
-    let pal = app.palette.clone();
+    let pal = app.palette;
     ui.spacing_mut().item_spacing.y = 0.0;
     match view {
         ViewMode::List => show_list(ui, app, pane, tab_idx, &pal),
@@ -634,7 +634,7 @@ fn show_icons(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal:
     let cols = ((avail_w / tile_w).floor() as usize).max(1);
     let label_h = 36.0;
     let tile_h = icon_px + 14.0 + label_h + 12.0;
-    let rows = (n + cols - 1) / cols;
+    let rows = n.div_ceil(cols);
     if let Some(t) = app.panes[pane].tabs.get_mut(tab_idx) {
         t.last_cols = cols;
     }

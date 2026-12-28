@@ -734,12 +734,11 @@ impl FilezApp {
 
     pub fn check_for_updates(&mut self) {
         let tx = self.bg_tx.clone();
-        let current = filez_core::updater::running_appimage()
-            .map(|_| env!("CARGO_PKG_VERSION").to_string())
-            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+        let current = env!("CARGO_PKG_VERSION").to_string();
         self.update_status = Some(Err("Checking…".to_string()));
         let _ = thread::Builder::new().name("filez-update-check".into()).spawn(move || {
             let result = filez_core::updater::check_for_update(&current);
+            // Receiver gone means the app is shutting down.
             let _ = tx.send(BgResult::UpdateCheck { result });
         });
     }
@@ -748,10 +747,11 @@ impl FilezApp {
         let tx = self.bg_tx.clone();
         self.update_downloading = true;
         let _ = thread::Builder::new().name("filez-update-download".into()).spawn(move || {
-            let cache = dirs::cache_dir().unwrap_or_else(|| std::env::temp_dir()).join("filez-manager");
+            let cache = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("filez-manager");
             let destination = cache.join(format!("filez-manager-{}.AppImage", info.latest));
             let result = filez_core::updater::download_appimage(&info, &destination)
                 .map(|_| destination);
+            // Receiver gone means the app is shutting down.
             let _ = tx.send(BgResult::UpdateDownload { result });
         });
     }

@@ -1355,7 +1355,7 @@ fn empty_inspector(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, cwd: &Pa
 // ---------------------------------------------------------------------------
 
 pub fn central(ctx: &Context, app: &mut FilezApp) {
-    let pal = app.palette.clone();
+    let pal = app.palette;
     egui::CentralPanel::default()
         .frame(Frame::new().fill(col(pal.content)).inner_margin(Margin::same(6)))
         .show(ctx, |ui| {
@@ -1379,15 +1379,15 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                                 let pane_rect = ui.available_rect_before_wrap();
                                 let resp = ui.interact(pane_rect, ui.id().with(("pane-activate", 0usize)), Sense::click());
                                 if resp.clicked() { app.active_pane = 0; }
-                                let (drop_inner, payload) = ui.dnd_drop_zone::<InternalDragPayload, ()>(Frame::new(), |ui| {
+                                let (_drop_inner, payload) = ui.dnd_drop_zone::<InternalDragPayload, ()>(Frame::new(), |ui| {
                                     views::show_pane(ui, app, 0);
                                 });
                                 if let Some(payload) = payload {
                                     app.active_pane = 0;
                                     let dest = app.tab_at(0, app.panes[0].active).cwd.clone();
+                                    // egui shares the payload via Arc, so the sources must be cloned.
                                     app.enqueue_transfer(TransferKind::Copy, payload.sources.clone(), dest, false, ConflictChoice::KeepBoth);
                                 }
-                                let _ = drop_inner;
                             });
                     });
                     ui.allocate_ui_with_layout(egui::vec2(w, avail.y), Layout::top_down(Align::Min), |ui| {
@@ -1402,15 +1402,15 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                                 let pane_rect = ui.available_rect_before_wrap();
                                 let resp = ui.interact(pane_rect, ui.id().with(("pane-activate", 1usize)), Sense::click());
                                 if resp.clicked() { app.active_pane = 1; }
-                                let (drop_inner, payload) = ui.dnd_drop_zone::<InternalDragPayload, ()>(Frame::new(), |ui| {
+                                let (_drop_inner, payload) = ui.dnd_drop_zone::<InternalDragPayload, ()>(Frame::new(), |ui| {
                                     views::show_pane(ui, app, 1);
                                 });
                                 if let Some(payload) = payload {
                                     app.active_pane = 1;
                                     let dest = app.tab_at(1, app.panes[1].active).cwd.clone();
+                                    // egui shares the payload via Arc, so the sources must be cloned.
                                     app.enqueue_transfer(TransferKind::Copy, payload.sources.clone(), dest, false, ConflictChoice::KeepBoth);
                                 }
-                                let _ = drop_inner;
                             });
                     });
                 });

@@ -47,7 +47,7 @@ pub fn check_for_update(current: &str) -> Result<Option<UpdateInfo>, String> {
         .as_array()
         .and_then(|items| {
             items.iter().find(|item| {
-                item.get("upcoming_release").and_then(|v| v.as_bool()).unwrap_or(false) == false
+                !item.get("upcoming_release").and_then(|v| v.as_bool()).unwrap_or(false)
                     && item.get("tag_name").and_then(|v| v.as_str()).is_some()
             })
         })
@@ -109,16 +109,18 @@ pub fn running_appimage() -> Option<PathBuf> {
 
 pub fn replace_running_appimage(info: &UpdateInfo) -> Result<PathBuf, String> {
     let running = running_appimage().ok_or_else(|| "Automatic replacement is only available when running as an AppImage".to_string())?;
-    let cache = dirs::cache_dir().unwrap_or_else(|| std::env::temp_dir()).join("filez-manager");
+    let cache = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("filez-manager");
     let downloaded = cache.join(format!("filez-manager-{}.AppImage", info.latest));
     download_appimage(info, &downloaded)?;
 
     let backup = running.with_extension("AppImage.backup");
     if backup.exists() {
+        // A stale backup from an interrupted update is safe to discard.
         let _ = fs::remove_file(&backup);
     }
     fs::rename(&running, &backup).map_err(|e| format!("Couldn’t stage the running AppImage: {e}"))?;
     if let Err(error) = fs::copy(&downloaded, &running) {
+        // Best-effort rollback; the original copy error is the actionable failure.
         let _ = fs::rename(&backup, &running);
         return Err(format!("Couldn’t replace AppImage: {error}"));
     }
@@ -129,6 +131,7 @@ pub fn replace_running_appimage(info: &UpdateInfo) -> Result<PathBuf, String> {
         perms.set_mode(0o755);
         fs::set_permissions(&running, perms).map_err(|e| format!("Couldn’t mark replacement executable: {e}"))?;
     }
+    // Cleanup failures do not invalidate the completed replacement.
     let _ = fs::remove_file(&backup);
     let _ = fs::remove_file(&downloaded);
     Ok(running)
