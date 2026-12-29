@@ -167,6 +167,8 @@ pub struct Prefs {
     pub verify_copies: bool,
     pub show_git: bool,
     pub inspector_open: bool,
+    /// Whether the Recent section is collapsed in the sidebar.
+    pub recent_collapsed: bool,
     pub row_density: RowDensity,
     pub icon_size: u32,
     pub font_scale: f32,
@@ -202,6 +204,7 @@ impl Default for Prefs {
             verify_copies: false,
             show_git: true,
             inspector_open: true,
+            recent_collapsed: true,
             row_density: RowDensity::Regular,
             icon_size: 92,
             font_scale: 1.0,

@@ -44,16 +44,9 @@ pub fn top_bar(ctx: &Context, app: &mut FilezApp) {
                 ui.add_space(5.0);
             }
             toolbar_row(ui, app, &pal);
-            ui.add_space(3.0);
-            if app.location_edit.is_some() {
-                let width = ui.available_width().min(680.0);
-                location_edit(ui, app, &pal, width);
-            } else if app.active_tab().search.is_some() {
+            if app.active_tab().search.is_some() {
+                ui.add_space(3.0);
                 search_row(ui, app, &pal);
-            } else {
-                let cwd = app.active_tab().cwd.clone();
-                let width = ui.available_width().min(680.0);
-                location_bar(ui, app, &pal, width, &cwd);
             }
             search_info_strip(ui, app);
         });
@@ -227,8 +220,13 @@ fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
             app.act(Action::Forward);
         }
         ui.add_space(4.0);
-        let search_width = (ui.available_width() - 230.0).clamp(120.0, 1200.0);
-        search_field(ui, app, pal, search_width);
+        // Reserve room for the view controls, inspector and search field.
+        let location_width = (ui.available_width() - 420.0).clamp(64.0, 800.0);
+        if app.location_edit.is_some() {
+            location_edit(ui, app, pal, location_width);
+        } else {
+            location_bar(ui, app, pal, location_width, &cwd);
+        }
         ui.add_space(5.0);
         if icons::icon_button(ui, UiIcon::Dual, app.dual, pal, "Toggle Dual Pane (Ctrl+\\)", &mut app.system_icons).clicked() {
             app.act(Action::ToggleDual);
@@ -319,6 +317,9 @@ fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
         if icons::icon_button(ui, UiIcon::Inspector, app.inspector_open, pal, "Toggle Inspector (Ctrl+I)", &mut app.system_icons).clicked() {
             app.act(Action::ToggleInspector);
         }
+        ui.add_space(4.0);
+        let search_width = ui.available_width().clamp(120.0, 220.0);
+        search_field(ui, app, pal, search_width);
     });
 }
 
@@ -340,7 +341,7 @@ fn location_edit(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32
                     .font(FontId::monospace(12.5))
                     .text_color(col(pal.text))
                     .frame(false)
-                    .desired_width(f32::INFINITY)
+                    .desired_width((width - 22.0).max(24.0))
                     .margin(Margin::symmetric(2, 2)),
             );
             resp
@@ -393,111 +394,144 @@ fn location_edit(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32
     app.location_edit = Some(text);
 }
 
+/// Keep the current folder visible, with omitted ancestors available from a menu.
+fn visible_crumbs(widths: &[f32], available: f32) -> Vec<Option<usize>> {
+    const SEPARATOR: f32 = 12.0;
+    const OVERFLOW: f32 = 28.0;
+    let total = widths.iter().sum::<f32>() + SEPARATOR * widths.len().saturating_sub(1) as f32;
+    if total <= available || widths.len() <= 1 {
+        return (0..widths.len()).map(Some).collect();
+    }
+    let last = widths.len() - 1;
+    let mut used = widths[last] + OVERFLOW + SEPARATOR;
+    let mut first_tail = last;
+    while first_tail > 1 && used + widths[first_tail - 1] + SEPARATOR <= available {
+        first_tail -= 1;
+        used += widths[first_tail] + SEPARATOR;
+    }
+    let mut visible = Vec::new();
+    if used + widths[0] + SEPARATOR <= available {
+        visible.push(Some(0));
+    }
+    visible.push(None);
+    visible.extend((first_tail..widths.len()).map(Some));
+    visible
+}
+
 fn location_bar(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32, cwd: &Path) {
-    // Build cumulative crumb targets.
     let mut crumbs: Vec<(String, PathBuf)> = Vec::new();
     let mut acc = PathBuf::new();
     for comp in cwd.components() {
         match comp {
-            Component::Prefix(p) => {
-                acc.push(p.as_os_str());
-            }
+            Component::Prefix(p) => acc.push(p.as_os_str()),
             Component::RootDir => {
                 acc.push(Component::RootDir.as_os_str());
-                let label = if cfg!(windows) { "\\" } else { "/" }.to_string();
-                crumbs.push((label, acc.clone()));
+                crumbs.push((std::path::MAIN_SEPARATOR.to_string(), acc.clone()));
             }
             Component::Normal(name) => {
                 acc.push(name);
-                crumbs.push((name.to_string_lossy().to_string(), acc.clone()));
+                crumbs.push((name.to_string_lossy().into_owned(), acc.clone()));
             }
-            Component::CurDir | Component::ParentDir => {
-                acc.push(comp.as_os_str());
-            }
+            Component::CurDir | Component::ParentDir => acc.push(comp.as_os_str()),
         }
     }
-    // Keep the bar readable: collapse the middle when there are many crumbs.
-    let total_chars: usize = crumbs.iter().map(|(n, _)| n.chars().count() + 3).sum();
-    let budget = ((width - 62.0) / 7.0).max(12.0) as usize;
-    let show: Vec<(usize, bool)> = if total_chars <= budget || crumbs.len() <= 3 {
-        (0..crumbs.len()).map(|i| (i, true)).collect()
-    } else {
-        let mut v = Vec::new();
-        v.push((0, true));
-        let tail = 2.min(crumbs.len().saturating_sub(2));
-        let first_tail = crumbs.len().saturating_sub(tail);
-        let mut i = first_tail;
-        while i < crumbs.len() {
-            v.push((i, true));
-            i += 1;
-        }
-        v
-    };
-    let mut goto: Option<PathBuf> = None;
+
+    let mut goto = None;
     let mut edit = false;
     Frame::new()
-        .fill(col(pal.content))
-        .stroke(Stroke::new(1.0_f32, col(pal.border)))
-        .corner_radius(CornerRadius::same(7))
-        .inner_margin(Margin::symmetric(8, 3))
+        .fill(mix(col(pal.content), col(pal.chrome), 0.18))
+        .stroke(Stroke::new(1.0, col(pal.border)))
+        .corner_radius(CornerRadius::same(9))
+        .inner_margin(Margin::symmetric(7, 3))
         .show(ui, |ui| {
-            ui.set_width(width - 18.0);
+            ui.set_width((width - 16.0).max(64.0));
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                let edit_resp = ui.add(egui::Button::new(RichText::new("✎").size(12.0).color(col(pal.text_tertiary))).frame(false));
-                if edit_resp.on_hover_text("Edit location (Ctrl+L)").clicked() {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                let (folder, _) = ui.allocate_exact_size(egui::vec2(19.0, 22.0), Sense::hover());
+                icons::ui_icon(ui.painter(), folder, UiIcon::Folder, col(pal.accent));
+                let available = (ui.available_width() - 29.0).max(24.0);
+                let font = FontId::proportional(12.5);
+                let max_label = (available - 34.0).clamp(20.0, 200.0);
+                let labels: Vec<String> = crumbs.iter().map(|(name, _)| {
+                    let measure = |s: &str| ui.painter().layout_no_wrap(s.to_owned(), font.clone(), col(pal.text)).size().x;
+                    if measure(name) <= max_label {
+                        return name.clone();
+                    }
+                    let mut shortened = name.clone();
+                    while !shortened.is_empty() && measure(&format!("{shortened}…")) > max_label {
+                        shortened.pop();
+                    }
+                    format!("{shortened}…")
+                }).collect();
+                let widths: Vec<f32> = labels.iter().map(|s| {
+                    ui.painter().layout_no_wrap(s.clone(), font.clone(), col(pal.text)).size().x + 14.0
+                }).collect();
+                let visible = visible_crumbs(&widths, available);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(available, 22.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        for (position, item) in visible.iter().enumerate() {
+                            if position > 0 {
+                                let (sep, _) = ui.allocate_exact_size(egui::vec2(12.0, 20.0), Sense::hover());
+                                icons::ui_icon(ui.painter(), sep.shrink(2.0), UiIcon::ChevronRight, col(pal.text_tertiary));
+                            }
+                            if let Some(idx) = *item {
+                                let current = idx + 1 == crumbs.len();
+                                let (rect, response) = ui.allocate_exact_size(egui::vec2(widths[idx], 22.0), Sense::click());
+                                let fill = if current {
+                                    mix(col(pal.content), col(pal.accent), 0.18)
+                                } else if response.hovered() {
+                                    col(pal.hover)
+                                } else {
+                                    Color32::TRANSPARENT
+                                };
+                                ui.painter().rect_filled(rect, CornerRadius::same(5), fill);
+                                let color = if current { col(pal.text) } else { col(pal.text_secondary) };
+                                ui.painter().text(rect.center(), Align2::CENTER_CENTER, &labels[idx], font.clone(), color);
+                                if response.on_hover_text(crumbs[idx].1.to_string_lossy()).clicked() {
+                                    goto = Some(crumbs[idx].1.clone());
+                                }
+                            } else {
+                                ui.menu_button(RichText::new("…").size(14.0).color(col(pal.text_secondary)), |ui| {
+                                    for (idx, (name, path)) in crumbs.iter().enumerate() {
+                                        if !visible.contains(&Some(idx)) && ui.button(name).on_hover_text(path.to_string_lossy()).clicked() {
+                                            goto = Some(path.clone());
+                                            ui.close_menu();
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                    },
+                );
+                let (rect, response) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), Sense::click());
+                if response.hovered() {
+                    ui.painter().rect_filled(rect, CornerRadius::same(5), col(pal.hover));
+                }
+                let c = rect.center();
+                let stroke = Stroke::new(1.5, col(pal.text_secondary));
+                ui.painter().line_segment([c + egui::vec2(-4.0, 4.0), c + egui::vec2(4.0, -4.0)], stroke);
+                ui.painter().line_segment([c + egui::vec2(1.5, -4.0), c + egui::vec2(4.0, -1.5)], stroke);
+                if response.on_hover_text("Edit location (Ctrl+L)").clicked() {
                     edit = true;
                 }
-                let avail = ui.available_width();
-                ScrollArea::horizontal()
-                    .id_salt("filez-crumbs")
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .max_width(avail)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 1.0;
-                            let mut last_shown = 0usize;
-                            for (idx, (name, path)) in show.iter().map(|(i, _)| (*i, &crumbs[*i])) {
-                                if idx > last_shown + 1 || (idx == last_shown + 1 && false) {
-                                    ui.label(RichText::new("…").size(12.0).color(col(pal.text_tertiary)));
-                                } else if idx > 0 && idx != 1 && !(idx == last_shown + 1 && last_shown == 0) {
-                                    // separator handled below
-                                }
-                                if idx > last_shown && idx > 0 && idx == 1 && last_shown == 0 && crumbs.len() > 1 && show.len() > 1 {
-                                    // "/" root already acts as separator
-                                }
-                                let is_last = idx + 1 == crumbs.len();
-                                let text_color = if is_last { col(pal.text) } else { col(pal.text_secondary) };
-                                let resp = ui.add(
-                                    egui::Button::new(RichText::new(name).size(12.5).color(text_color).strong() )
-                                        .frame(false),
-                                );
-                                if resp.on_hover_text(path.to_string_lossy().to_string()).clicked() {
-                                    goto = Some(path.clone());
-                                }
-                                if idx + 1 < crumbs.len() && show.iter().any(|(j, _)| *j == idx + 1) {
-                                    ui.label(RichText::new("›").size(12.0).color(col(pal.text_tertiary)));
-                                }
-                                last_shown = idx;
-                            }
-                        });
-                    });
             });
         });
     if edit {
-        app.location_edit = Some(cwd.to_string_lossy().to_string());
+        app.location_edit = Some(cwd.to_string_lossy().into_owned());
         app.location_focus = true;
     }
     if let Some(path) = goto {
-        let pane = app.active_pane;
-        app.navigate(pane, &path, true);
+        app.navigate(app.active_pane, &path, true);
     }
 }
 
 fn search_field(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32) {
     let search_id = Id::new(SEARCH_ID);
     let focused = ui.memory(|m| m.has_focus(search_id));
-    let field_w = (width - 48.0).max(64.0);
+    let field_w = (width - if app.search_input.is_empty() { 36.0 } else { 64.0 }).max(48.0);
     let stroke_col = if focused { col(pal.accent) } else { col(pal.border) };
     Frame::new()
         .fill(col(pal.content))
@@ -987,8 +1021,24 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                 // Recent folders
                 let recents: Vec<(PathBuf, f64)> = app.prefs.frecency.top(util::now_unix(), 7);
                 if !recents.is_empty() {
-                    sidebar_heading(ui, "Recent", &pal);
-                    for (path, _score) in recents {
+                    ui.add_space(5.0);
+                    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), Sense::click());
+                    let painter = ui.painter();
+                    if response.hovered() {
+                        painter.rect_filled(rect, CornerRadius::same(5), alpha(col(pal.text), 14));
+                    }
+                    painter.text(egui::pos2(rect.left() + 2.0, rect.center().y), Align2::LEFT_CENTER,
+                        "Recent", FontId::proportional(11.5), col(pal.text_tertiary));
+                    let arrow = Rect::from_center_size(egui::pos2(rect.right() - 9.0, rect.center().y), egui::vec2(13.0, 13.0));
+                    icons::ui_icon(painter, arrow,
+                        if app.prefs.recent_collapsed { UiIcon::ChevronRight } else { UiIcon::ChevronDown },
+                        col(pal.text_tertiary));
+                    if response.clicked() {
+                        app.prefs.recent_collapsed = !app.prefs.recent_collapsed;
+                        app.save_prefs();
+                    }
+                    let visible_recents = if app.prefs.recent_collapsed { 0 } else { recents.len() };
+                    for (path, _score) in recents.into_iter().take(visible_recents) {
                         if !path.is_dir() || path == cwd {
                             continue;
                         }
@@ -1523,9 +1573,16 @@ pub fn _keep_mix_import(c: Color32) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::drag_transfer_kind;
+    use super::{drag_transfer_kind, visible_crumbs};
     use eframe::egui::Modifiers;
     use filez_core::ops::TransferKind;
+
+    #[test]
+    fn breadcrumbs_keep_current_folder_and_expose_omitted_ancestors() {
+        assert_eq!(visible_crumbs(&[20.0, 40.0, 50.0], 150.0), vec![Some(0), Some(1), Some(2)]);
+        assert_eq!(visible_crumbs(&[20.0, 60.0, 60.0, 50.0], 130.0), vec![Some(0), None, Some(3)]);
+        assert_eq!(visible_crumbs(&[20.0, 60.0, 50.0], 80.0), vec![None, Some(2)]);
+    }
 
     #[test]
     fn drag_modifiers_default_to_copy() {

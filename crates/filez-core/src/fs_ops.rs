@@ -191,10 +191,14 @@ fn linux_drive_mounts(mounts_text: &str) -> Vec<LinuxMount> {
         });
     }
 
-    let root_disk = entries
+    // OSTree/bootc systems can mount an overlay at "/" and expose the
+    // underlying system disk at "/sysroot" and "/var".
+    let system_disks: std::collections::HashSet<_> = entries
         .iter()
-        .find(|m| m.mount_point == Path::new("/") && is_physical_drive(&m.device))
-        .map(|m| disk_name_for(&m.device).to_string());
+        .filter(|m| matches!(m.mount_point.to_str(), Some("/") | Some("/sysroot") | Some("/var"))
+            && is_physical_drive(&m.device))
+        .map(|m| disk_name_for(&m.device).to_string())
+        .collect();
 
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
@@ -205,7 +209,7 @@ fn linux_drive_mounts(mounts_text: &str) -> Vec<LinuxMount> {
         if is_system_mount(&entry.mount_point) {
             continue;
         }
-        if root_disk.as_deref() == Some(disk_name_for(&entry.device)) {
+        if system_disks.contains(disk_name_for(&entry.device)) {
             continue;
         }
         if !seen.insert(entry.mount_point.clone()) {
@@ -313,7 +317,7 @@ fn is_system_mount(mount_point: &Path) -> bool {
     matches!(
         first,
         "bin" | "boot" | "dev" | "etc" | "home" | "lib" | "lib32" | "lib64" | "lost+found"
-            | "opt" | "proc" | "run" | "sbin" | "snap" | "sys" | "tmp" | "usr" | "var"
+            | "opt" | "proc" | "run" | "sbin" | "snap" | "sys" | "sysroot" | "tmp" | "usr" | "var"
     )
 }
 
@@ -562,6 +566,22 @@ tmpfs /tmp tmpfs rw 0 0
 "#;
         let devices: Vec<String> = linux_drive_mounts(mounts).into_iter().map(|m| m.device).collect();
         assert_eq!(devices, ["/dev/sdb1"]);
+    }
+
+    #[test]
+    fn linux_volumes_hide_ostree_system_mounts_and_bind_mounts() {
+        let mounts = r#"
+composefs / overlay ro 0 0
+/dev/nvme0n1p3 /sysroot btrfs ro 0 0
+/dev/nvme0n1p3 /var btrfs rw 0 0
+/dev/nvme0n1p3 /var/home btrfs rw 0 0
+/dev/nvme0n1p3 /var/home/user/projects btrfs rw 0 0
+/dev/nvme0n1p3 /sysroot/ostree/deploy/default/var btrfs rw 0 0
+/dev/sda1 /run/media/user/Data ext4 rw 0 0
+/dev/sdb1 /run/media/user/USB exfat rw 0 0
+"#;
+        let points: Vec<_> = linux_drive_mounts(mounts).into_iter().map(|m| m.mount_point).collect();
+        assert_eq!(points, [PathBuf::from("/run/media/user/Data"), PathBuf::from("/run/media/user/USB")]);
     }
 
     #[test]

@@ -141,6 +141,7 @@ pub struct SearchTab {
     pub dirty_at: Option<f64>,
     pub last_refresh: f64,
     pub searching: bool,
+    pub sort: Option<SortSpec>,
 }
 
 impl SearchTab {
@@ -154,6 +155,7 @@ impl SearchTab {
             dirty_at: None,
             last_refresh: 0.0,
             searching: false,
+            sort: None,
         }
     }
 }

@@ -359,69 +359,95 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
     let show_locations = app.panes[pane].tabs[tab_idx].search.is_some()
         || app.panes[pane].tabs[tab_idx].tag_filter.is_some();
     let cols = list_cols(width, show_locations);
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 23.0), Sense::click());
-    let active = app.active_pane == pane;
-    if resp.secondary_clicked() || resp.clicked() {
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 29.0), Sense::click());
+    if resp.clicked() || resp.secondary_clicked() {
         app.active_pane = pane;
     }
-    let bg = mix(col(pal.content), col(pal.chrome), 0.55);
-    ui.painter().rect_filled(rect, CornerRadius::ZERO, bg);
-    let line_y = rect.bottom() - 0.5;
-    ui.painter().line_segment([pos2(rect.left(), line_y), pos2(rect.right(), line_y)], Stroke::new(1.0_f32, col(pal.border)));
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::ZERO, mix(col(pal.content), col(pal.chrome), 0.55));
+    painter.line_segment(
+        [pos2(rect.left(), rect.bottom() - 0.5), pos2(rect.right(), rect.bottom() - 0.5)],
+        Stroke::new(1.0, col(pal.border)),
+    );
 
     let sorting = app.resolved_for_tab(pane, tab_idx).sort;
-    let text_color = col(pal.text_secondary);
     let font = FontId::proportional(11.5);
-    let cy = rect.center().y;
-    let mut click_rects: Vec<(Rect, SortKey, &str)> = Vec::new();
-    let name_rect = Rect::from_min_max(pos2(rect.left(), rect.top()), pos2(rect.left() + 34.0 + cols.name_w, rect.bottom()));
-    click_rects.push((name_rect, SortKey::Name, "Name"));
-    if cols.show_mod {
-        let x0 = rect.left() + 34.0 + cols.name_w;
-        click_rects.push((Rect::from_min_max(pos2(x0, rect.top()), pos2(x0 + cols.mod_w, rect.bottom())), SortKey::Modified, "Date Modified"));
-    }
-    if cols.show_size {
-        let x0 = rect.left() + 34.0 + cols.name_w + cols.mod_w;
-        click_rects.push((Rect::from_min_max(pos2(x0, rect.top()), pos2(x0 + cols.size_w, rect.bottom())), SortKey::Size, "Size"));
-    }
-    if cols.show_kind {
-        let x0 = rect.left() + 34.0 + cols.name_w + cols.size_w + cols.mod_w;
-        click_rects.push((Rect::from_min_max(pos2(x0, rect.top()), pos2(x0 + cols.kind_w, rect.bottom())), SortKey::Kind, "Kind"));
-    }
-    if cols.location_w > 0.0 {
-        let x = rect.left() + 34.0 + cols.name_w + cols.mod_w + cols.size_w + cols.kind_w;
-        ui.painter().text(pos2(x + 8.0, cy), Align2::LEFT_CENTER, "Where", font.clone(), text_color);
+    let mut headers = vec![(rect.left() + 32.0, rect.left() + 34.0 + cols.name_w, SortKey::Name)];
+    let mut x = rect.left() + 34.0 + cols.name_w;
+    for (visible, w, key) in [
+        (cols.show_mod, cols.mod_w, SortKey::Modified),
+        (cols.show_size, cols.size_w, SortKey::Size),
+        (cols.show_kind, cols.kind_w, SortKey::Kind),
+    ] {
+        if visible {
+            headers.push((x, x + w, key));
+            x += w;
+        }
     }
 
-    let mut clicked: Option<SortKey> = None;
-    for (r, key, label) in &click_rects {
-        let id = ui.id().with(("list-hdr", pane, tab_idx, label));
-        let r_resp = ui.interact(*r, id, Sense::click());
-        if r_resp.hovered() {
-            ui.painter().rect_filled(r.shrink(2.0), CornerRadius::same(4), alpha(col(pal.hover), 180));
+    let mut clicked = None;
+    for (left, right, key) in headers {
+        let r = Rect::from_min_max(pos2(left, rect.top()), pos2(right, rect.bottom()));
+        let response = ui.interact(r, ui.id().with(("list-hdr", pane, tab_idx, key.label())), Sense::click());
+        let selected = sorting.key == key;
+        let pill = r.shrink2(vec2(3.0, 3.0));
+        if selected {
+            painter.rect_filled(pill, CornerRadius::same(6), mix(col(pal.content), col(pal.accent), 0.17));
+            painter.rect_stroke(pill, CornerRadius::same(6), Stroke::new(1.0, alpha(col(pal.accent), 95)), StrokeKind::Inside);
+        } else if response.hovered() {
+            painter.rect_filled(pill, CornerRadius::same(6), col(pal.hover));
         }
-        let is_sort = sorting.key == *key;
-        let fg = if is_sort { col(pal.text) } else { text_color };
-        let arrow = if is_sort { if sorting.descending { "  ▾" } else { "  ▴" } } else { "" };
-        let text = format!("{label}{arrow}");
-        if *key == SortKey::Size {
-            ui.painter().text(pos2(r.right() - 10.0, cy), Align2::RIGHT_CENTER, text, font.clone(), fg);
-        } else {
-            let left = if *key == SortKey::Name { r.left() + 34.0 } else { r.left() + 8.0 };
-            ui.painter().text(pos2(left, cy), Align2::LEFT_CENTER, text, font.clone(), fg);
+        let fg = if selected { col(pal.text) } else { col(pal.text_secondary) };
+        let label = key.label();
+        let label_w = painter.layout_no_wrap(label.to_owned(), font.clone(), fg).size().x;
+        let cy = r.center().y;
+        let label_x = if key == SortKey::Size { right - 9.0 - label_w } else { left + 9.0 };
+        painter.text(pos2(label_x, cy), Align2::LEFT_CENTER, label, font.clone(), fg);
+        if selected {
+            let arrow_x = if key == SortKey::Size { label_x - 8.0 } else { label_x + label_w + 8.0 };
+            let arrow = Rect::from_center_size(pos2(arrow_x, cy), vec2(12.0, 12.0));
+            icons::ui_icon(painter, arrow, if sorting.descending { UiIcon::ChevronDown } else { UiIcon::ChevronUp }, col(pal.accent));
         }
-        if r_resp.clicked() {
-            clicked = Some(*key);
+        if right < rect.right() - 1.0 {
+            painter.line_segment(
+                [pos2(right, rect.top() + 8.0), pos2(right, rect.bottom() - 8.0)],
+                Stroke::new(1.0, alpha(col(pal.border), 150)),
+            );
+        }
+        let hint = if selected { "Click to reverse sort direction" } else { "Click to sort" };
+        if response.on_hover_text(format!("{} · {hint}", key.label())).clicked() {
+            clicked = Some(key);
         }
     }
+    if cols.location_w > 0.0 {
+        painter.text(pos2(x + 8.0, rect.center().y), Align2::LEFT_CENTER, "Where", font, col(pal.text_secondary));
+    }
+
+    // The menu keeps every sort key available when narrow panes hide columns.
+    let menu_rect = Rect::from_min_size(pos2(rect.left() + 3.0, rect.top() + 3.0), vec2(27.0, 23.0));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(menu_rect), |ui| {
+        ui.spacing_mut().button_padding = vec2(3.0, 2.0);
+        ui.menu_button(RichText::new("⋯").size(14.0).color(col(pal.text_secondary)), |ui| {
+            ui.label(RichText::new("Sort files").size(11.0).color(col(pal.text_tertiary)));
+            for key in [SortKey::Name, SortKey::Modified, SortKey::Size, SortKey::Kind] {
+                let label = if sorting.key == key {
+                    format!("{} {}", key.label(), if sorting.descending { "↓" } else { "↑" })
+                } else {
+                    key.label().to_owned()
+                };
+                if ui.selectable_label(sorting.key == key, label).clicked() {
+                    clicked = Some(key);
+                    ui.close_menu();
+                }
+            }
+        }).response.on_hover_text("Sort files");
+    });
     if let Some(key) = clicked {
         app.active_pane = pane;
         let action = if sorting.key == key { Action::ToggleSortDir } else { Action::SortBy(key) };
         app.act(action.in_pane(pane));
     }
-    // Right-clicking the header acts as a background menu.
     resp.context_menu(|ui| background_menu(ui, app, pane));
-    let _ = active;
 }
 
 pub(crate) fn tag_dot(tag: Option<&str>) -> Color32 {
@@ -547,6 +573,12 @@ fn paint_list_row(
     });
 }
 
+/// Register the empty-space interaction below the header and above row widgets.
+fn list_background(ui: &mut Ui, tab_id: u64) -> egui::Response {
+    let rect = ui.available_rect_before_wrap();
+    ui.interact(rect, ui.id().with(("list-bg", tab_id)), Sense::click_and_drag())
+}
+
 fn show_list(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal: &ThemePalette) {
     if let Some(tab) = app.panes[pane].tabs.get(tab_idx) {
         if let Some(err) = tab.error.clone() {
@@ -589,8 +621,7 @@ fn show_list(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal: 
     // Register the empty-space background *before* the rows: egui gives the
     // most recently added widget priority for pointer input, so adding this
     // after the rows would swallow every click on a file.
-    let bg_rect = ui.max_rect();
-    let bg = ui.interact(bg_rect, ui.id().with(("list-bg", tab_id)), Sense::click_and_drag());
+    let bg = list_background(ui, tab_id);
     let mut lasso_row_rects: Vec<(usize, Rect)> = Vec::new();
     area.show_rows(ui, row_h, n, |ui, range| {
         let width = ui.available_width();
@@ -1805,9 +1836,39 @@ fn show_disk_usage(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize,
 
 #[cfg(test)]
 mod tests {
-    use super::{drag_source_paths, results_view, ViewMode};
+    use super::{drag_source_paths, list_background, results_view, ViewMode};
+    use eframe::egui;
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn list_background_does_not_intercept_sort_header_clicks() {
+        let ctx = egui::Context::default();
+        let mut header_center = egui::Pos2::ZERO;
+        let mut clicked = false;
+        let mut frame = |events| {
+            let input = egui::RawInput { events, ..Default::default() };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(200.0, 29.0), egui::Sense::click());
+                    header_center = rect.center();
+                    let header = ui.interact(rect, ui.id().with("sort-header"), egui::Sense::click());
+                    clicked |= header.clicked();
+                    let background = list_background(ui, 1);
+                    assert!(!background.rect.intersects(rect) || background.rect.top() >= rect.bottom());
+                });
+            });
+            header_center
+        };
+        let pos = frame(Vec::new());
+        frame(vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE,
+        }]);
+        frame(vec![egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(clicked);
+    }
 
     #[test]
     fn dragging_a_selected_file_includes_the_selection() {

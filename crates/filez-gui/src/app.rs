@@ -792,7 +792,12 @@ impl FilezApp {
     }
 
     pub fn resolved_for_tab(&self, pane: usize, idx: usize) -> filez_core::prefs::ResolvedView {
-        self.prefs.resolved_view(&self.tab_at(pane, idx).cwd)
+        let tab = self.tab_at(pane, idx);
+        let mut view = self.prefs.resolved_view(&tab.cwd);
+        if let Some(search) = &tab.search {
+            view.sort = search.sort.unwrap_or_else(|| self.prefs.search_sort());
+        }
+        view
     }
 
     /// Ensure entries in a tab are sorted according to the resolved view.
@@ -857,9 +862,9 @@ impl FilezApp {
         if idx >= self.panes[pane].tabs.len() {
             return;
         }
-        let (raw, scope_here, cwd) = {
+        let (raw, scope_here, cwd, sort) = {
             let Some(st) = self.panes[pane].tabs[idx].search.as_ref() else { return };
-            (st.raw.clone(), st.scope_here, self.panes[pane].tabs[idx].cwd.clone())
+            (st.raw.clone(), st.scope_here, self.panes[pane].tabs[idx].cwd.clone(), st.sort)
         };
         let q = SearchQuery::parse(&raw);
         let root = if scope_here { Some(cwd.as_path()) } else { None };
@@ -873,6 +878,9 @@ impl FilezApp {
         if let Some(tag) = self.panes[pane].tabs[idx].tag_filter.clone() {
             entries.retain(|entry| self.prefs.color_tag(&entry.path) == Some(tag.as_str()));
         }
+        if let Some(spec) = sort {
+            model::sort_entries(&mut entries, &spec, &self.dir_sizes);
+        }
         self.panes[pane].tabs[idx].search = Some(SearchTab {
             raw,
             query: q,
@@ -882,6 +890,7 @@ impl FilezApp {
             dirty_at: None,
             last_refresh: self.now(),
             searching: false,
+            sort,
         });
         // Note: assignment above replaced the struct; preserve query object is fine.
         let entry_count = entries.len();
@@ -1634,14 +1643,16 @@ impl FilezApp {
             Action::SortBy(key) => {
                 let idx = self.panes[pane].active;
                 let cwd = self.tab_at(pane, idx).cwd.clone();
-                let rv = self.prefs.resolved_view(&cwd);
+                let rv = self.resolved_for_tab(pane, idx);
                 let descending = if rv.sort.key == key { rv.sort.descending } else { false };
                 let spec = SortSpec { key, descending, folders_first: rv.sort.folders_first };
-                if self.tab_at(pane, idx).search.is_some() {
-                    let spec2 = SortSpec { folders_first: self.prefs.folders_first, ..spec };
-                    let sizes = &self.dir_sizes;
-                    let tab = &mut self.panes[pane].tabs[idx];
-                    resort_entries(tab, &spec2, sizes);
+                if let Some(search) = self.panes[pane].tabs[idx].search.as_mut() {
+                    search.sort = Some(spec);
+                    if key == SortKey::Relevance {
+                        self.run_search(pane, idx);
+                    } else {
+                        resort_entries(&mut self.panes[pane].tabs[idx], &spec, &self.dir_sizes);
+                    }
                 } else {
                     self.prefs.set_folder_view(&cwd, FolderView { view: None, sort: Some(spec), icon_size: None });
                     self.resort_tab(pane, idx);
@@ -1651,13 +1662,11 @@ impl FilezApp {
             Action::ToggleSortDir => {
                 let idx = self.panes[pane].active;
                 let cwd = self.tab_at(pane, idx).cwd.clone();
-                let rv = self.prefs.resolved_view(&cwd);
-                let spec = SortSpec { descending: !rv.sort.descending, ..rv.sort };
-                if self.tab_at(pane, idx).search.is_some() {
-                    let spec2 = SortSpec { folders_first: self.prefs.folders_first, ..spec };
-                    let sizes = &self.dir_sizes;
-                    let tab = &mut self.panes[pane].tabs[idx];
-                    resort_entries(tab, &spec2, sizes);
+                let current = self.resolved_for_tab(pane, idx).sort;
+                let spec = SortSpec { descending: !current.descending, ..current };
+                if let Some(search) = self.panes[pane].tabs[idx].search.as_mut() {
+                    search.sort = Some(spec);
+                    resort_entries(&mut self.panes[pane].tabs[idx], &spec, &self.dir_sizes);
                 } else {
                     self.prefs.set_folder_view(&cwd, FolderView { view: None, sort: Some(spec), icon_size: None });
                     self.resort_tab(pane, idx);
