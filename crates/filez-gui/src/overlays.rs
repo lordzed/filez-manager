@@ -984,6 +984,9 @@ fn show_settings(ctx: &Context, app: &mut FilezApp, tab: &mut SettingsTab, pal: 
         hline(ui, pal);
         if let Some(picked) = settings_tab_bar(ui, *tab, pal) {
             *tab = picked;
+            if picked == SettingsTab::DefaultApps {
+                app.default_apps.request(None);
+            }
         }
         ui.add_space(2.0);
         small_label(ui, tab.description(), pal);
@@ -1207,6 +1210,9 @@ fn show_settings(ctx: &Context, app: &mut FilezApp, tab: &mut SettingsTab, pal: 
                             app.act(Action::ToggleGit);
                         }
 
+                    }
+                    SettingsTab::DefaultApps => {
+                        default_apps_settings(ui, app, pal);
                     }
                     SettingsTab::Workspaces => {
                         let workspaces = app.prefs.workspaces.clone();
@@ -2966,4 +2972,86 @@ fn show_open_with(ctx: &Context, state: &mut OpenWithState, icons: &mut crate::s
     });
     let _ = enter;
     !(close || closed)
+}
+
+fn default_apps_settings(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
+    app.default_apps.poll();
+    if app.default_apps.busy() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+    }
+    ui.horizontal(|ui| {
+        ui.add(TextEdit::singleline(&mut app.default_apps.search).hint_text("Search formats or apps…"));
+        if ui.add_enabled(!app.default_apps.busy(), egui::Button::new("Refresh")).clicked() {
+            app.default_apps.request(None);
+        }
+    });
+    hint_line(ui, "Changes apply to your desktop's default applications.", pal);
+    if app.default_apps.busy() {
+        ui.label("Reading desktop associations…");
+    }
+    if let Some(message) = &app.default_apps.message {
+        ui.colored_label(col(pal.text), message);
+    }
+    let search = app.default_apps.search.trim().trim_start_matches('.').to_lowercase();
+    let mut category = "";
+    let mut change = None;
+    let mut count = 0;
+    for row in &app.default_apps.rows {
+        let format = row.format;
+        if !search.is_empty()
+            && !format.name.to_lowercase().contains(&search)
+            && !format.extension.contains(&search)
+            && !row.apps.iter().any(|a| a.name.to_lowercase().contains(&search))
+        {
+            continue;
+        }
+        count += 1;
+        if category != format.category {
+            category = format.category;
+            ui.add_space(10.0);
+            ui.label(RichText::new(category).strong().color(col(pal.text)));
+            hline(ui, pal);
+        }
+        ui.push_id(format.extension, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_sized([170.0, 26.0], egui::Label::new(
+                    RichText::new(format!("{}  .{}", format.name, format.extension)).color(col(pal.text))
+                ));
+                let current = row.current.as_ref().map_or("No default", |a| a.name.as_str());
+                ui.add_enabled_ui(!app.default_apps.busy(), |ui| {
+                    egui::ComboBox::from_id_salt("default-app")
+                        .width(220.0)
+                        .selected_text(current)
+                        .show_ui(ui, |ui| {
+                            if row.apps.is_empty() {
+                                ui.label("No compatible apps found");
+                            }
+                            for candidate in &row.apps {
+                                let selected = row.current.as_ref().is_some_and(|a| a.entry == candidate.entry);
+                                if ui.selectable_label(selected, &candidate.name).clicked() && !selected {
+                                    let mime = if candidate.mime_types.contains(&row.mime) {
+                                        row.mime.clone()
+                                    } else if candidate.mime_types.iter().any(|m| m == format.mime) {
+                                        format.mime.to_owned()
+                                    } else {
+                                        format.aliases.iter().find(|m| candidate.mime_types.iter().any(|v| v == **m))
+                                            .copied().unwrap_or(format.mime).to_owned()
+                                    };
+                                    change = Some((mime, candidate.clone()));
+                                }
+                            }
+                        });
+                });
+            });
+        });
+        if format.extension == "appimage" && !row.apps.iter().any(|a| a.name.replace(' ', "").eq_ignore_ascii_case("appmanager")) {
+            hint_line(ui, "Register AppManager for AppImage files to select it here.", pal);
+        }
+    }
+    if count == 0 && !app.default_apps.busy() && app.default_apps.message.is_none() {
+        hint_line(ui, "No matching formats.", pal);
+    }
+    if let Some(change) = change {
+        app.default_apps.request(Some(change));
+    }
 }

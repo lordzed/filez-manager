@@ -110,8 +110,12 @@ pub fn file_mime(path: &Path) -> Option<String> {
 
 /// Resolve the desktop's current default application for a file.
 pub fn default_for(path: &Path) -> Option<DesktopApp> {
-    let mime = file_mime(path)?;
-    let output = Command::new("xdg-mime").args(["query", "default", &mime]).output().ok()?;
+    default_for_mime(&file_mime(path)?)
+}
+
+/// Resolve the current desktop default for a MIME type.
+pub fn default_for_mime(mime: &str) -> Option<DesktopApp> {
+    let output = Command::new("xdg-mime").args(["query", "default", mime]).output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -132,6 +136,28 @@ pub fn default_for(path: &Path) -> Option<DesktopApp> {
         }
     }
     None
+}
+
+/// Return the desktop ID used by XDG for a registered application.
+pub fn desktop_id(app: &DesktopApp) -> Option<String> {
+    application_dirs().iter().find_map(|root| {
+        app.entry.strip_prefix(root).ok()?.to_str().map(|id| id.replace('/', "-"))
+    })
+}
+
+/// Set and verify the desktop default for a MIME type.
+pub fn set_default(mime: &str, app: &DesktopApp) -> io::Result<()> {
+    let id = desktop_id(app).ok_or_else(|| io::Error::other("Application is not registered"))?;
+    let output = Command::new("xdg-mime").args(["default", &id, mime]).output()
+        .map_err(|err| io::Error::new(err.kind(), format!("Could not run xdg-mime: {err}")))?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!("Could not change the default: {}", String::from_utf8_lossy(&output.stderr).trim())));
+    }
+    let check = Command::new("xdg-mime").args(["query", "default", mime]).output()?;
+    if !check.status.success() || String::from_utf8_lossy(&check.stdout).trim() != id {
+        return Err(io::Error::other("The desktop did not confirm the new default"));
+    }
+    Ok(())
 }
 
 /// Open a file with the selected registered application.

@@ -562,6 +562,7 @@ pub enum SettingsTab {
     #[default]
     Appearance,
     FoldersViews,
+    DefaultApps,
     Workspaces,
     CloudAccounts,
     StorageMaintenance,
@@ -569,9 +570,10 @@ pub enum SettingsTab {
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 6] = [
+    pub const ALL: [SettingsTab; 7] = [
         SettingsTab::Appearance,
         SettingsTab::FoldersViews,
+        SettingsTab::DefaultApps,
         SettingsTab::Workspaces,
         SettingsTab::CloudAccounts,
         SettingsTab::StorageMaintenance,
@@ -582,6 +584,7 @@ impl SettingsTab {
         match self {
             SettingsTab::Appearance => "Appearance",
             SettingsTab::FoldersViews => "Folders & Views",
+            SettingsTab::DefaultApps => "Default Apps",
             SettingsTab::Workspaces => "Workspaces",
             SettingsTab::CloudAccounts => "Cloud Accounts",
             SettingsTab::StorageMaintenance => "Storage & Maintenance",
@@ -593,6 +596,7 @@ impl SettingsTab {
         match self {
             SettingsTab::Appearance => "Theme, colour mode and text size.",
             SettingsTab::FoldersViews => "Default layout, sorting and file-list behavior.",
+            SettingsTab::DefaultApps => "Choose which applications open each file format.",
             SettingsTab::Workspaces => "Save and restore open tabs and pane layouts.",
             SettingsTab::CloudAccounts => "Mount and manage rclone remotes.",
             SettingsTab::StorageMaintenance => "Caches, history, search index and file tools.",

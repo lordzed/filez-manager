@@ -91,6 +91,7 @@ pub type GitDetail = (PathBuf, f64, Option<(GitInfo, char)>);
 pub struct FilezApp {
     pub paths: AppPaths,
     pub prefs: Prefs,
+    pub(crate) default_apps: crate::default_apps::DefaultAppsState,
     pub catalog: Vec<ThemeDefinition>,
     pub palette: ThemePalette,
     pub dark: bool,
@@ -303,6 +304,7 @@ impl FilezApp {
         let mut app = Self {
             paths,
             prefs,
+            default_apps: Default::default(),
             catalog,
             palette,
             dark,

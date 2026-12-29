@@ -27,6 +27,7 @@
 pub mod archive;
 pub mod appimage;
 pub mod desktop_apps;
+pub mod default_apps;
 pub mod batch_rename;
 pub mod cloud;
 pub mod frecency;

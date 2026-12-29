@@ -1,6 +1,7 @@
 //! FileZ Manager for Linux - native egui/eframe desktop UI.
 
 pub mod app;
+mod default_apps;
 pub mod icons;
 pub mod overlays;
 pub mod panels;
