@@ -16,6 +16,7 @@ stages:
 
 workflow:
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "build-only-appimage"'
     - if: '$CI_COMMIT_TAG'
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
@@ -53,6 +54,7 @@ build_linux_appimage:
   stage: build
   image: rust:1-bookworm
   rules:
+    - if: '$CI_PIPELINE_SOURCE == "api" && $CI_COMMIT_BRANCH == "build-only-appimage"'
     - if: '$CI_COMMIT_TAG'
   before_script:
     - apt-get update -qq
@@ -66,7 +68,7 @@ build_linux_appimage:
     - |
       set -euo pipefail
       APPDIR="AppDir"
-      OUT="dist/filez.${CI_COMMIT_TAG}-linux-x86_64.AppImage"
+      OUT="dist/filez.${CI_COMMIT_TAG:-$CI_COMMIT_SHORT_SHA}-linux-x86_64.AppImage"
       rm -rf "$APPDIR" dist
       mkdir -p "$APPDIR/usr/bin" \
                "$APPDIR/usr/share/applications" \
