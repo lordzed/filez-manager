@@ -420,7 +420,7 @@ fn paint_list_row(
         app.thumbs.request(&entry.path, bucket);
     }
     let thumb = app.thumbs.ready(&entry.path, bucket);
-    icons::entry_icon(painter, icon_rect, &entry, folder_color(pal), thumb);
+    icons::entry_icon(painter, icon_rect, &entry, folder_color(pal), thumb, &mut app.system_icons);
     let dot = tag_dot(app.prefs.color_tag(&entry.path));
     if dot != Color32::TRANSPARENT {
         painter.circle_filled(pos2(rect.left() + 7.0, cy), 3.5, dot);
@@ -780,7 +780,7 @@ fn paint_icon_tile(
         None
     };
     // `thumbs` was borrowed immutably above; painting happens through &mut app.thumbs.ready result (a copy).
-    icons::entry_icon(painter, icon_rect, &entry, folder, thumb);
+    icons::entry_icon(painter, icon_rect, &entry, folder, thumb, &mut app.system_icons);
     let dot = tag_dot(app.prefs.color_tag(&entry.path));
     if dot != Color32::TRANSPARENT {
         painter.circle_filled(pos2(icon_rect.right() - 1.0, icon_rect.top() + 1.0), 4.0, dot);
@@ -1036,7 +1036,7 @@ fn show_columns(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
                                         let fg = if selected { col(pal.selected_text) } else { col(pal.text) };
                                         let cy = rect.center().y;
                                         let icon_rect = Rect::from_center_size(pos2(rect.left() + 14.0, cy), vec2(16.0, 16.0));
-                                        icons::entry_icon(painter, icon_rect, e, folder, None);
+                                        icons::entry_icon(painter, icon_rect, e, folder, None, &mut app.system_icons);
                                         if e.is_dir {
                                             let cr = Rect::from_center_size(pos2(rect.right() - 12.0, cy), vec2(13.0, 13.0));
                                             let ccol = if selected { alpha(col(pal.selected_text), 190) } else { col(pal.text_tertiary) };
@@ -1332,7 +1332,7 @@ fn show_gallery(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
                 };
                 // Use a padded square icon area so folder/page glyphs look balanced.
                 let glyph_rect = Rect::from_center_size(thumb_rect.center(), vec2(thumb_rect.width().min(thumb_rect.height()) * 0.82, thumb_rect.width().min(thumb_rect.height()) * 0.82));
-                icons::entry_icon(painter, glyph_rect, &e, folder, thumb);
+                icons::entry_icon(painter, glyph_rect, &e, folder, thumb, &mut app.system_icons);
                 let fg = if selected { col(pal.selected_text) } else { col(pal.text) };
                 let label_y = tile_rect.bottom() - 11.0;
                 painter.text(

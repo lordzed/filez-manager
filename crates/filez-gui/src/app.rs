@@ -35,6 +35,7 @@ use crate::preview_ui;
 use crate::state::*;
 use crate::theme_map;
 use crate::thumbs::ThumbCache;
+use crate::system_icons::SystemIcons;
 use crate::overlays;
 
 #[derive(Clone, Debug, Default)]
@@ -107,6 +108,7 @@ pub struct FilezApp {
     pub sidebar_open: bool,
     pub clipboard: Option<Clip>,
     pub thumbs: ThumbCache,
+    pub system_icons: SystemIcons,
 
     pub places: Vec<fs_ops::Place>,
     pub volumes: Vec<fs_ops::Volume>,
@@ -316,6 +318,7 @@ impl FilezApp {
             sidebar_open: true,
             clipboard: None,
             thumbs: ThumbCache::new(),
+            system_icons: SystemIcons::new(),
             places: fs_ops::places(),
             volumes: fs_ops::volumes(),
             network_locations: fs_ops::network_locations(),

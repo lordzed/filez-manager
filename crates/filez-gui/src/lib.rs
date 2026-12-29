@@ -6,6 +6,7 @@ pub mod overlays;
 pub mod panels;
 pub mod preview_ui;
 pub mod state;
+pub mod system_icons;
 pub mod theme_map;
 pub mod thumbs;
 pub mod util;

@@ -185,7 +185,7 @@ fn tab_strip(ui: &mut Ui, app: &mut FilezApp, pane_idx: usize, pal: &ThemePalett
                         paint_tab_drop_hud(ui, &text, drop_kind, pal);
                     }
                 }
-                if icons::icon_button(ui, UiIcon::Plus, false, pal, "New tab (Ctrl+T)").clicked() {
+                if icons::icon_button(ui, UiIcon::Plus, false, pal, "New tab (Ctrl+T)", &mut app.system_icons).clicked() {
                     app.active_pane = pane_idx;
                     app.act(Action::NewTab.in_pane(pane_idx));
                 }
@@ -208,16 +208,16 @@ fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
     let cwd = app.active_tab().cwd.clone();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
-        if icons::icon_button(ui, UiIcon::Back, false, pal, "Back (Alt+Left)").clicked() {
+        if icons::icon_button(ui, UiIcon::Back, false, pal, "Back (Alt+Left)", &mut app.system_icons).clicked() {
             app.act(Action::Back);
         }
-        if icons::icon_button(ui, UiIcon::Forward, false, pal, "Forward (Alt+Right)").clicked() {
+        if icons::icon_button(ui, UiIcon::Forward, false, pal, "Forward (Alt+Right)", &mut app.system_icons).clicked() {
             app.act(Action::Forward);
         }
-        if icons::icon_button(ui, UiIcon::Up, false, pal, "Enclosing Folder (Alt+Up)").clicked() {
+        if icons::icon_button(ui, UiIcon::Up, false, pal, "Enclosing Folder (Alt+Up)", &mut app.system_icons).clicked() {
             app.act(Action::Up);
         }
-        if icons::icon_button(ui, UiIcon::Refresh, false, pal, "Refresh (F5)").clicked() {
+        if icons::icon_button(ui, UiIcon::Refresh, false, pal, "Refresh (F5)", &mut app.system_icons).clicked() {
             app.act(Action::Refresh);
         }
         ui.add_space(3.0);
@@ -241,7 +241,7 @@ fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
         ];
         for (mode, icon) in modes {
             let tip = format!("{} ({})", mode.label(), mode.shortcut());
-            if icons::icon_button(ui, icon, show_view == mode, pal, &tip).clicked() {
+            if icons::icon_button(ui, icon, show_view == mode, pal, &tip, &mut app.system_icons).clicked() {
                 app.act(Action::View(mode));
             }
         }
@@ -272,16 +272,16 @@ fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
             }
             let _ = ui.button("Folders First (global preference)").clicked();
         });
-        if icons::icon_button(ui, UiIcon::Plus, false, pal, "New Folder (Ctrl+Shift+N)").clicked() {
+        if icons::icon_button(ui, UiIcon::Plus, false, pal, "New Folder (Ctrl+Shift+N)", &mut app.system_icons).clicked() {
             app.act(Action::NewFolder);
         }
-        if icons::icon_button(ui, UiIcon::Dual, app.dual, pal, "Dual Pane (Ctrl+\\)").clicked() {
+        if icons::icon_button(ui, UiIcon::Dual, app.dual, pal, "Dual Pane (Ctrl+\\)", &mut app.system_icons).clicked() {
             app.act(Action::ToggleDual);
         }
-        if icons::icon_button(ui, UiIcon::Sidebar, app.sidebar_open, pal, "Toggle Sidebar").clicked() {
+        if icons::icon_button(ui, UiIcon::Sidebar, app.sidebar_open, pal, "Toggle Sidebar", &mut app.system_icons).clicked() {
             app.act(Action::ToggleSidebar);
         }
-        if icons::icon_button(ui, UiIcon::Inspector, app.inspector_open, pal, "Toggle Inspector (Ctrl+I)").clicked() {
+        if icons::icon_button(ui, UiIcon::Inspector, app.inspector_open, pal, "Toggle Inspector (Ctrl+I)", &mut app.system_icons).clicked() {
             app.act(Action::ToggleInspector);
         }
         let _ = pane_idx;
@@ -514,7 +514,7 @@ fn search_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
                         }
                     }
                     if !app.search_input.is_empty()
-                        && icons::icon_button(ui, UiIcon::Close, false, pal, "Clear search").clicked()
+                        && icons::icon_button(ui, UiIcon::Close, false, pal, "Clear search", &mut app.system_icons).clicked()
                     {
                         app.search_input.clear();
                         app.search_dirty_at = None;
@@ -1159,7 +1159,7 @@ fn inspector_body(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
         } else {
             None
         };
-        icons::entry_icon(ui.painter(), icon_rect, &entry, folder_col, thumb);
+        icons::entry_icon(ui.painter(), icon_rect, &entry, folder_col, thumb, &mut app.system_icons);
         ui.vertical(|ui| {
             ui.add(Label::new(RichText::new(&entry.name).size(14.0).strong().color(col(pal.text))).wrap());
             ui.add(Label::new(RichText::new(entry.kind_label()).size(11.5).color(col(pal.text_secondary))).wrap());
@@ -1301,7 +1301,7 @@ fn inspector_body(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
                 p.rect_filled(rect, CornerRadius::same(5), alpha(col(pal.text), 14));
             }
             let ir = Rect::from_center_size(egui::pos2(rect.left() + 11.0, rect.center().y), egui::vec2(14.0, 14.0));
-            icons::entry_icon(p, ir, &child, col(pal.accent), None);
+            icons::entry_icon(p, ir, &child, col(pal.accent), None, &mut app.system_icons);
             let size_text = if child.is_dir {
                 app.dir_sizes.get(&child.path).map(|s| util::short_size(*s)).unwrap_or_default()
             } else {

@@ -113,7 +113,18 @@ pub fn entry_icon(
     entry: &FileEntry,
     folder: Color32,
     thumb: Option<(TextureId, f32)>,
+    system: &mut crate::system_icons::SystemIcons,
 ) -> bool {
+    if thumb.is_none() || entry.kind != FileKind::Image || entry.is_symlink {
+        if let Some(texture) = system.texture(painter.ctx(), entry) {
+            painter.image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            if entry.is_symlink {
+                let center = rect.right_bottom() - vec2(rect.width() * 0.14, rect.height() * 0.14);
+                painter.circle_filled(center, rect.width() * 0.12, Color32::from_rgb(40, 178, 198));
+            }
+            return false;
+        }
+    }
     if entry.is_symlink {
         // Symlink to a directory still uses the folder shape; files use a page
         // with the alias marker.
@@ -424,6 +435,7 @@ pub fn icon_button(
     active: bool,
     pal: &ThemePalette,
     tooltip: &str,
+    system: &mut crate::system_icons::SystemIcons,
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 26.0), egui::Sense::click());
     let painter = ui.painter();
@@ -434,7 +446,35 @@ pub fn icon_button(
     }
     let fg = if active { col(pal.selected_text) } else { col(pal.text_secondary) };
     let r = Rect::from_center_size(rect.center(), vec2(16.0, 16.0));
-    ui_icon(painter, r, icon, fg);
+    let names: &[&str] = match icon {
+        UiIcon::Back => &["go-previous"],
+        UiIcon::Forward => &["go-next"],
+        UiIcon::Up => &["go-up"],
+        UiIcon::Refresh => &["view-refresh"],
+        UiIcon::Home => &["go-home"],
+        UiIcon::Search => &["edit-find"],
+        UiIcon::Close => &["window-close"],
+        UiIcon::Plus => &["list-add"],
+        UiIcon::Minus => &["list-remove"],
+        UiIcon::Grid => &["view-grid"],
+        UiIcon::List => &["view-list-details"],
+        UiIcon::Trash => &["user-trash"],
+        UiIcon::Undo => &["edit-undo"],
+        UiIcon::Terminal => &["utilities-terminal"],
+        UiIcon::Open => &["document-open"],
+        UiIcon::Folder => &["folder"],
+        _ => &[],
+    };
+    let texture = if names.is_empty() {
+        None
+    } else {
+        system.symbolic_texture(painter.ctx(), names.iter().map(|name| (*name).to_string()).collect())
+    };
+    if let Some(texture) = texture {
+        painter.image(texture, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), fg);
+    } else {
+        ui_icon(painter, r, icon, fg);
+    }
     if tooltip.is_empty() {
         resp
     } else {
