@@ -501,22 +501,25 @@ pub fn system_palette(dark: bool) -> ThemePalette {
             preview: Rgb::new(22, 24, 27),
             chrome: Rgb::new(45, 48, 54),
             alternating_row: Rgb::new(34, 36, 40),
-            selection: Rgb::new(45, 74, 112),
+            selection: Rgb::new(35, 91, 158),
             accent: Rgb::new(111, 176, 255),
         }
     } else {
         StatedColors {
             content: Rgb::new(255, 255, 255),
-            sidebar: Rgb::new(242, 242, 245),
-            inspector: Rgb::new(245, 245, 247),
+            sidebar: Rgb::new(240, 241, 244),
+            inspector: Rgb::new(246, 246, 248),
             preview: Rgb::new(255, 255, 255),
-            chrome: Rgb::new(231, 231, 234),
-            alternating_row: Rgb::new(245, 246, 248),
-            selection: Rgb::new(207, 226, 255),
-            accent: Rgb::new(10, 99, 201),
+            chrome: Rgb::new(244, 244, 246),
+            alternating_row: Rgb::new(250, 250, 251),
+            selection: Rgb::new(0, 98, 220),
+            accent: Rgb::new(0, 98, 220),
         }
     };
-    build_palette(dark, colors)
+    let mut palette = build_palette(dark, colors);
+    palette.border = if dark { Rgb::new(65, 67, 73) } else { Rgb::new(218, 219, 224) };
+    palette.hover = if dark { Rgb::new(44, 47, 53) } else { Rgb::new(238, 240, 244) };
+    palette
 }
 
 pub fn resolve_theme(theme: &ThemeDefinition, dark: bool) -> ThemePalette {

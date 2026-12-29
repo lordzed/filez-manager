@@ -36,21 +36,30 @@ pub fn top_bar(ctx: &Context, app: &mut FilezApp) {
             Frame::new()
                 .fill(col(pal.chrome))
                 .stroke(Stroke::new(1.0_f32, col(pal.border)))
-                .inner_margin(Margin { left: 10, right: 10, top: 6, bottom: 6 }),
+                .inner_margin(Margin { left: 8, right: 8, top: 4, bottom: 4 }),
         )
         .show(ctx, |ui| {
-            if !app.dual {
+            if !app.dual && app.panes[app.active_pane].tabs.len() > 1 {
                 tab_strip(ui, app, app.active_pane, &pal);
                 ui.add_space(5.0);
             }
             toolbar_row(ui, app, &pal);
-            ui.add_space(5.0);
-            search_row(ui, app, &pal);
-            search_info_strip(ui, app, &pal);
+            ui.add_space(3.0);
+            if app.location_edit.is_some() {
+                let width = ui.available_width().min(680.0);
+                location_edit(ui, app, &pal, width);
+            } else if app.active_tab().search.is_some() {
+                search_row(ui, app, &pal);
+            } else {
+                let cwd = app.active_tab().cwd.clone();
+                let width = ui.available_width().min(680.0);
+                location_bar(ui, app, &pal, width, &cwd);
+            }
+            search_info_strip(ui, app);
         });
 }
 
-fn drag_transfer_kind(modifiers: egui::Modifiers) -> TransferKind {
+pub(crate) fn drag_transfer_kind(modifiers: egui::Modifiers) -> TransferKind {
     let copy_mod = modifiers.ctrl || modifiers.command;
     if modifiers.shift && !copy_mod {
         TransferKind::Move
@@ -59,7 +68,7 @@ fn drag_transfer_kind(modifiers: egui::Modifiers) -> TransferKind {
     }
 }
 
-fn apply_internal_drop(
+pub(crate) fn apply_internal_drop(
     app: &mut FilezApp,
     pane_idx: usize,
     tab_idx: Option<usize>,
@@ -204,49 +213,72 @@ fn tab_strip(ui: &mut Ui, app: &mut FilezApp, pane_idx: usize, pal: &ThemePalett
 }
 
 fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
-    let pane_idx = app.active_pane;
     let cwd = app.active_tab().cwd.clone();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
+        if icons::icon_button(ui, UiIcon::Sidebar, app.sidebar_open, pal, "Toggle Sidebar", &mut app.system_icons).clicked() {
+            app.act(Action::ToggleSidebar);
+        }
+        ui.add_space(5.0);
         if icons::icon_button(ui, UiIcon::Back, false, pal, "Back (Alt+Left)", &mut app.system_icons).clicked() {
             app.act(Action::Back);
         }
         if icons::icon_button(ui, UiIcon::Forward, false, pal, "Forward (Alt+Right)", &mut app.system_icons).clicked() {
             app.act(Action::Forward);
         }
-        if icons::icon_button(ui, UiIcon::Up, false, pal, "Enclosing Folder (Alt+Up)", &mut app.system_icons).clicked() {
-            app.act(Action::Up);
-        }
-        if icons::icon_button(ui, UiIcon::Refresh, false, pal, "Refresh (F5)", &mut app.system_icons).clicked() {
-            app.act(Action::Refresh);
-        }
-        ui.add_space(3.0);
-
-        let loc_w = (ui.available_width() - 420.0).max(140.0);
-        if app.location_edit.is_some() {
-            location_edit(ui, app, pal, loc_w);
-        } else {
-            location_bar(ui, app, pal, loc_w, &cwd);
-        }
         ui.add_space(4.0);
-
+        let search_width = (ui.available_width() - 230.0).clamp(120.0, 1200.0);
+        search_field(ui, app, pal, search_width);
+        ui.add_space(5.0);
+        if icons::icon_button(ui, UiIcon::Dual, app.dual, pal, "Toggle Dual Pane (Ctrl+\\)", &mut app.system_icons).clicked() {
+            app.act(Action::ToggleDual);
+        }
         let rv = app.prefs.resolved_view(&cwd);
         let show_view = if app.active_tab().search.is_some() { app.prefs.view } else { rv.view };
-        let modes: [(ViewMode, UiIcon); 5] = [
-            (ViewMode::Icons, UiIcon::Grid),
-            (ViewMode::List, UiIcon::List),
-            (ViewMode::Columns, UiIcon::Columns),
-            (ViewMode::Gallery, UiIcon::Gallery),
-            (ViewMode::DiskUsage, UiIcon::Disk),
-        ];
-        for (mode, icon) in modes {
-            let tip = format!("{} ({})", mode.label(), mode.shortcut());
-            if icons::icon_button(ui, icon, show_view == mode, pal, &tip, &mut app.system_icons).clicked() {
-                app.act(Action::View(mode));
+        Frame::new()
+            .fill(col(pal.content))
+            .stroke(Stroke::new(1.0, col(pal.border)))
+            .corner_radius(CornerRadius::same(7))
+            .inner_margin(Margin::same(1))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for (mode, icon) in [
+                        (ViewMode::Icons, UiIcon::Grid),
+                        (ViewMode::List, UiIcon::List),
+                        (ViewMode::Columns, UiIcon::Columns),
+                        (ViewMode::Gallery, UiIcon::Gallery),
+                    ] {
+                        let tip = format!("{} ({})", mode.label(), mode.shortcut());
+                        if icons::icon_button(ui, icon, show_view == mode, pal, &tip, &mut app.system_icons).clicked() {
+                            app.act(Action::View(mode));
+                        }
+                    }
+                });
+            });
+        ui.menu_button(RichText::new("•••").size(12.0).color(col(pal.text_secondary)), |ui| {
+            if ui.button("Enclosing Folder").clicked() {
+                app.act(Action::Up);
+                ui.close_menu();
             }
-        }
-        ui.add_space(2.0);
-        ui.menu_button(RichText::new("Sort").size(12.0).color(col(pal.text_secondary)), |ui| {
+            if ui.button("Refresh").clicked() {
+                app.act(Action::Refresh);
+                ui.close_menu();
+            }
+            if ui.button("New Folder").clicked() {
+                app.act(Action::NewFolder);
+                ui.close_menu();
+            }
+            if ui.button("New Tab").clicked() {
+                app.act(Action::NewTab);
+                ui.close_menu();
+            }
+            if ui.button("Toggle Dual Pane").clicked() {
+                app.act(Action::ToggleDual);
+                ui.close_menu();
+            }
+            ui.separator();
+            ui.label("Sort by");
             for (key, label) in [
                 (filez_core::model::SortKey::Name, "Name"),
                 (filez_core::model::SortKey::Size, "Size"),
@@ -270,23 +302,26 @@ fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
                 app.act(Action::ToggleSortDir);
                 ui.close_menu();
             }
-            let _ = ui.button("Folders First (global preference)").clicked();
+            if ui.button("Disk Usage").clicked() {
+                app.act(Action::View(ViewMode::DiskUsage));
+                ui.close_menu();
+            }
+            ui.separator();
+            if ui.button("Rebuild Search Index").clicked() {
+                app.act(Action::RebuildIndex);
+                ui.close_menu();
+            }
+            if ui.button("Find Duplicate Files…").clicked() {
+                app.act(Action::FindDuplicates);
+                ui.close_menu();
+            }
         });
-        if icons::icon_button(ui, UiIcon::Plus, false, pal, "New Folder (Ctrl+Shift+N)", &mut app.system_icons).clicked() {
-            app.act(Action::NewFolder);
-        }
-        if icons::icon_button(ui, UiIcon::Dual, app.dual, pal, "Dual Pane (Ctrl+\\)", &mut app.system_icons).clicked() {
-            app.act(Action::ToggleDual);
-        }
-        if icons::icon_button(ui, UiIcon::Sidebar, app.sidebar_open, pal, "Toggle Sidebar", &mut app.system_icons).clicked() {
-            app.act(Action::ToggleSidebar);
-        }
         if icons::icon_button(ui, UiIcon::Inspector, app.inspector_open, pal, "Toggle Inspector (Ctrl+I)", &mut app.system_icons).clicked() {
             app.act(Action::ToggleInspector);
         }
-        let _ = pane_idx;
     });
 }
+
 
 fn location_edit(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32) {
     let Some(mut text) = app.location_edit.take() else { return };
@@ -459,104 +494,92 @@ fn location_bar(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32,
     }
 }
 
-fn search_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
+fn search_field(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32) {
     let search_id = Id::new(SEARCH_ID);
     let focused = ui.memory(|m| m.has_focus(search_id));
-    let avail = ui.available_width();
-    let field_w = (avail - 352.0).max(150.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        let stroke_col = if focused { col(pal.accent) } else { col(pal.border) };
-        Frame::new()
-            .fill(col(pal.content))
-            .stroke(Stroke::new(1.0_f32, stroke_col))
-            .corner_radius(CornerRadius::same(7))
-            .inner_margin(Margin::symmetric(8, 3))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let (ir, _) = ui.allocate_exact_size(egui::vec2(15.0, 15.0), Sense::hover());
-                    icons::ui_icon(ui.painter(), ir, UiIcon::Search, if focused { col(pal.accent) } else { col(pal.text_tertiary) });
-                    let resp = ui.add(
-                        TextEdit::singleline(&mut app.search_input)
-                            .id(search_id)
-                            .hint_text(RichText::new("Search — name, kind:image, size:>10mb, modified:this week, content:budget").size(12.5))
-                            .font(FontId::proportional(13.0))
-                            .text_color(col(pal.text))
-                            .frame(false)
-                            .desired_width(field_w)
-                            .margin(Margin::symmetric(2, 3)),
-                    );
-                    if app.search_focus {
-                        resp.request_focus();
+    let field_w = (width - 48.0).max(64.0);
+    let stroke_col = if focused { col(pal.accent) } else { col(pal.border) };
+    Frame::new()
+        .fill(col(pal.content))
+        .stroke(Stroke::new(1.0_f32, stroke_col))
+        .corner_radius(CornerRadius::same(7))
+        .inner_margin(Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let (ir, _) = ui.allocate_exact_size(egui::vec2(15.0, 15.0), Sense::hover());
+                icons::ui_icon(ui.painter(), ir, UiIcon::Search, if focused { col(pal.accent) } else { col(pal.text_tertiary) });
+                let resp = ui.add(
+                    TextEdit::singleline(&mut app.search_input)
+                        .id(search_id)
+                        .hint_text(RichText::new("Search files…").size(12.5))
+                        .font(FontId::proportional(13.0))
+                        .text_color(col(pal.text))
+                        .frame(false)
+                        .desired_width(field_w)
+                        .margin(Margin::symmetric(2, 3)),
+                );
+                if app.search_focus {
+                    resp.request_focus();
+                    app.search_focus = false;
+                }
+                if resp.changed() {
+                    let now = app.now();
+                    app.search_dirty_at = Some(now + 0.35);
+                }
+                let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                let escape = resp.has_focus() && ui.input(|i| i.key_pressed(Key::Escape));
+                if enter {
+                    app.search_dirty_at = None;
+                    let raw = app.search_input.clone();
+                    app.submit_search(&raw);
+                    resp.request_focus();
+                } else if escape {
+                    if app.search_input.is_empty() {
+                        resp.surrender_focus();
                         app.search_focus = false;
-                    }
-                    if resp.changed() {
-                        let now = app.now();
-                        app.search_dirty_at = Some(now + 0.35);
-                    }
-                    let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-                    let escape = resp.has_focus() && ui.input(|i| i.key_pressed(Key::Escape));
-                    if enter {
-                        app.search_dirty_at = None;
-                        let raw = app.search_input.clone();
-                        app.submit_search(&raw);
-                        resp.request_focus();
-                    } else if escape {
-                        if app.search_input.is_empty() {
-                            resp.surrender_focus();
-                            app.search_focus = false;
-                        } else {
-                            app.search_input.clear();
-                            app.search_dirty_at = None;
-                            app.submit_search("");
-                            resp.surrender_focus();
-                        }
-                    }
-                    if !app.search_input.is_empty()
-                        && icons::icon_button(ui, UiIcon::Close, false, pal, "Clear search", &mut app.system_icons).clicked()
-                    {
+                    } else {
                         app.search_input.clear();
                         app.search_dirty_at = None;
                         app.submit_search("");
-                        app.search_focus = true;
+                        resp.surrender_focus();
                     }
-                });
+                }
+                if !app.search_input.is_empty()
+                    && icons::icon_button(ui, UiIcon::Close, false, pal, "Clear search", &mut app.system_icons).clicked()
+                {
+                    app.search_input.clear();
+                    app.search_dirty_at = None;
+                    app.submit_search("");
+                    app.search_focus = true;
+                }
             });
+        });
+}
 
+fn search_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
         let has_search = app.active_tab().search.is_some();
         let scope_here = app.active_tab().search.as_ref().map(|s| s.scope_here).unwrap_or(false);
-        let scope_label = if scope_here { "This folder" } else { "Everywhere" };
+        let folder_label = app.active_tab().cwd.file_name()
+            .map(|name| ui_util::shorten(&name.to_string_lossy(), 20))
+            .unwrap_or_else(|| "This folder".into());
         ui.add_enabled_ui(has_search, |ui| {
-            let text = format!("Scope: {scope_label}");
-            if ui.add(egui::Button::new(RichText::new(text).size(11.5).color(col(pal.text_secondary))).fill(col(pal.chrome)).stroke(Stroke::new(1.0_f32, col(pal.border))).corner_radius(7)).on_hover_text("Search only this folder or every indexed folder").clicked() {
-                app.act(Action::ToggleSearchScope);
+            for (label, selected) in [("Everywhere", !scope_here), (folder_label.as_str(), scope_here)] {
+                let fill = if selected { col(pal.selection) } else { col(pal.chrome) };
+                let fg = if selected { col(pal.selected_text) } else { col(pal.text_secondary) };
+                if ui.add(egui::Button::new(RichText::new(label).size(11.5).color(fg)).fill(fill).corner_radius(5)).clicked() && !selected {
+                    app.act(Action::ToggleSearchScope);
+                }
             }
         });
-
-        // Saved searches menu.
-        let saved = app.prefs.saved_searches.clone();
-        ui.menu_button(RichText::new("Saved").size(12.0).color(col(pal.text_secondary)), |ui| {
-            if saved.is_empty() {
-                ui.label(RichText::new("No saved searches yet").size(12.0).color(col(pal.text_tertiary)));
-            }
-            for s in &saved {
-                ui.horizontal(|ui| {
-                    if ui.button(&s.name).on_hover_text(&s.query).clicked() {
-                        app.act(Action::ApplySavedSearch(s.name.clone()));
-                        ui.close_menu();
-                    }
-                    if ui.small_button("Remove").clicked() {
-                        app.act(Action::DeleteSavedSearch(s.name.clone()));
-                    }
-                });
-            }
-            ui.separator();
-            if ui.button("Save Current Search…").clicked() {
-                app.act(Action::SaveCurrentSearch);
-                ui.close_menu();
-            }
-        });
+        if let Some(search) = app.active_tab().search.as_ref() {
+            let count = search.last_docs;
+            ui.label(RichText::new(format!("{count} result{}", if count == 1 { "" } else { "s" }))
+                .size(11.5).color(col(pal.text_secondary)))
+                .on_hover_text(search.query.describe());
+        }
 
         // Index status menu.
         let st = app.index.status();
@@ -608,52 +631,22 @@ fn search_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
         if st.state == IndexState::Scanning {
             ui.spinner();
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.button(RichText::new("Save Search").size(11.5)).clicked() {
+                app.act(Action::SaveCurrentSearch);
+            }
+        });
     });
 }
 
-fn search_info_strip(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
-    let info = app.active_tab().search.as_ref().map(|s| {
-        (
-            s.raw.clone(),
-            s.scope_here,
-            s.query.errors.clone(),
-            s.query.interpretation.clone(),
-            s.query.describe(),
-            s.last_docs,
-            s.total_size,
-            s.query.is_empty(),
-        )
-    });
-    let Some((raw, scope_here, errors, interpretation, describe, count, total_size, empty)) = info else { return };
-    ui.add_space(4.0);
+fn search_info_strip(ui: &mut Ui, app: &mut FilezApp) {
+    let Some(search) = app.active_tab().search.as_ref() else { return };
+    if search.query.errors.is_empty() {
+        return;
+    }
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.label(RichText::new("SEARCH").size(10.0).strong().color(col(pal.text_tertiary)));
-        if raw.trim().is_empty() || empty {
-            ui.label(RichText::new("Type a query and press Enter. Plain English works: “big pdfs from last week”, “content:budget”.").size(11.5).color(col(pal.text_secondary)));
-            return;
-        }
-        if !errors.is_empty() {
-            for err in &errors {
-                ui_util::chip(ui, err, Color32::WHITE, Color32::from_rgb(190, 70, 60));
-            }
-        } else {
-            let text = if interpretation.trim().is_empty() { describe } else { format!("“{interpretation}”") };
-            ui_util::chip(ui, &text, col(pal.accent), alpha(col(pal.accent), 26)).on_hover_text("How your query was interpreted");
-        }
-        ui_util::soft_chip(ui, if scope_here { "in this folder" } else { "all indexed folders" }, pal);
-        ui.label(
-            RichText::new(format!(
-                "{} result{} · {}",
-                util::human_count(count),
-                if count == 1 { "" } else { "s" },
-                util::human_size(total_size)
-            ))
-            .size(11.5)
-            .color(col(pal.text_secondary)),
-        );
-        if app.index.is_scanning() {
-            ui.label(RichText::new("· index still building, results may grow").size(11.0).color(col(pal.text_tertiary)));
+        for error in &search.query.errors {
+            ui_util::chip(ui, error, Color32::WHITE, Color32::from_rgb(190, 70, 60));
         }
     });
 }
@@ -664,14 +657,14 @@ fn search_info_strip(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
 
 fn side_item(ui: &mut Ui, pal: &ThemePalette, icon: UiIcon, label: &str, active: bool, trailing: Option<&str>) -> egui::Response {
     let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 25.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 24.0), Sense::click());
     let p = ui.painter();
     if active {
-        p.rect_filled(rect, CornerRadius::same(6), col(pal.selection));
+        p.rect_filled(rect, CornerRadius::same(5), alpha(col(pal.accent), 38));
     } else if resp.hovered() {
         p.rect_filled(rect, CornerRadius::same(6), alpha(col(pal.text), 14));
     }
-    let fg = if active { col(pal.selected_text) } else { col(pal.text) };
+    let fg = col(pal.text);
     let ir = Rect::from_center_size(egui::pos2(rect.left() + 15.0, rect.center().y), egui::vec2(14.0, 14.0));
     icons::ui_icon(p, ir, icon, if active { fg } else { col(pal.text_secondary) });
     let trail_w = trailing.map(|t| t.chars().count() as f32 * 6.2 + 10.0).unwrap_or(0.0);
@@ -681,6 +674,12 @@ fn side_item(ui: &mut Ui, pal: &ThemePalette, icon: UiIcon, label: &str, active:
         p.text(egui::pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, t, FontId::proportional(10.5), if active { fg } else { col(pal.text_tertiary) });
     }
     resp
+}
+
+fn sidebar_heading(ui: &mut Ui, title: &str, pal: &ThemePalette) {
+    ui.add_space(5.0);
+    ui.label(RichText::new(title).size(11.5).strong().color(col(pal.text_tertiary)));
+    ui.add_space(2.0);
 }
 
 fn place_icon(id: &str) -> UiIcon {
@@ -700,8 +699,8 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
     let pal = app.palette;
     egui::SidePanel::left("filez-sidebar")
         .resizable(true)
-        .default_width(212.0)
-        .width_range(170.0..=330.0)
+        .default_width(176.0)
+        .width_range(140.0..=300.0)
         .frame(
             Frame::new()
                 .fill(col(pal.sidebar))
@@ -715,8 +714,9 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
 
                 // Favorites
                 let favorites = app.prefs.favorites.clone();
-                if !favorites.is_empty() {
-                    ui_util::section_title(ui, "Favorites", &pal);
+                let has_favorites = !favorites.is_empty();
+                if has_favorites {
+                    sidebar_heading(ui, "Favorites", &pal);
                     for fav in favorites {
                         let label = fav.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| util::display_path(&fav));
                         let resp = side_item(ui, &pal, UiIcon::Star, &label, cwd == fav, None);
@@ -742,7 +742,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                 // Places
                 let places = app.places.clone();
                 if !places.is_empty() || !app.prefs.custom_places.is_empty() {
-                    ui_util::section_title(ui, "Places", &pal);
+                    sidebar_heading(ui, if has_favorites { "Places" } else { "Favorites" }, &pal);
                     for place in places {
                         if !place.path.is_dir() {
                             continue;
@@ -817,38 +817,33 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                     ui.add_space(6.0);
                 }
 
-                // Tags
-                let tags: Vec<String> = app.prefs.color_tags.values().filter(|v| matches!(v.as_str(), "red" | "orange" | "yellow" | "green" | "blue" | "purple")).cloned().collect::<std::collections::HashSet<_>>().into_iter().collect();
-                if !tags.is_empty() {
-                    ui_util::section_title(ui, "Tags", &pal);
-                    let mut tag_order = tags;
-                    tag_order.sort();
-                    for tag in tag_order {
-                        let (label, dot) = match tag.as_str() {
-                            "red" => ("Red", egui::Color32::from_rgb(220, 80, 70)),
-                            "orange" => ("Orange", egui::Color32::from_rgb(235, 145, 55)),
-                            "yellow" => ("Yellow", egui::Color32::from_rgb(235, 205, 70)),
-                            "green" => ("Green", egui::Color32::from_rgb(80, 185, 110)),
-                            "blue" => ("Blue", egui::Color32::from_rgb(75, 145, 220)),
-                            "purple" => ("Purple", egui::Color32::from_rgb(170, 105, 215)),
-                            _ => continue,
-                        };
-                        let active = app.active_tab().tag_filter.as_deref() == Some(tag.as_str());
-                        let resp = side_item(ui, &pal, UiIcon::Check, label, active, None);
-                        ui.painter().circle_filled(egui::pos2(resp.rect.right() - 14.0, resp.rect.center().y), 5.0, dot);
-                        if resp.clicked() {
-                            app.toggle_tag_filter(&tag);
-                        }
+                // Keep every color available, including the active color after its last tag is cleared.
+                sidebar_heading(ui, "Tags", &pal);
+                for (tag, label) in [
+                    ("red", "Red"), ("orange", "Orange"), ("yellow", "Yellow"),
+                    ("green", "Green"), ("blue", "Blue"), ("purple", "Purple"),
+                ] {
+                    let active = app.active_tab().tag_filter.as_deref() == Some(tag);
+                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), Sense::click());
+                    let painter = ui.painter();
+                    if active || resp.hovered() {
+                        painter.rect_filled(rect, CornerRadius::same(5), alpha(col(pal.accent), if active { 38 } else { 18 }));
                     }
-                    ui.add_space(6.0);
+                    painter.circle_filled(egui::pos2(rect.left() + 15.0, rect.center().y), 5.0, views::tag_dot(Some(tag)));
+                    painter.text(egui::pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER,
+                        label, FontId::proportional(12.8), col(pal.text));
+                    if resp.clicked() {
+                        app.toggle_tag_filter(tag);
+                    }
                 }
+                ui.add_space(6.0);
 
                 // Mounted network locations (SMB/NFS/SSHFS/GVfs).
                 // These use normal local PathBuf operations only after the OS
                 // mount point is available; no passwords or remote credentials are stored.
                 let network_locations = app.network_locations.clone();
                 if !network_locations.is_empty() {
-                    ui_util::section_title(ui, "Network", &pal);
+                    sidebar_heading(ui, "Network", &pal);
                     for location in &network_locations {
                         let connected = location.mount_point.is_dir();
                         let status = if connected { "Mounted" } else { "Disconnected" };
@@ -885,7 +880,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                 // Cloud accounts (rclone remotes, mounted on demand).
                 let cloud_accounts = app.prefs.cloud_accounts.clone();
                 if !cloud_accounts.is_empty() {
-                    ui_util::section_title(ui, "Cloud", &pal);
+                    sidebar_heading(ui, "Cloud", &pal);
                     for account in &cloud_accounts {
                         let mounted = app.cloud_mounts.is_mounted(&account.remote_name);
                         let mount_point = app.cloud_mount_point(account);
@@ -926,7 +921,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                 // Volumes
                 let volumes = app.volumes.clone();
                 if !volumes.is_empty() {
-                    ui_util::section_title(ui, "Volumes", &pal);
+                    sidebar_heading(ui, "Volumes", &pal);
                     for vol in &volumes {
                         let label = if vol.name.is_empty() { util::abbreviate_home(&vol.mount_point) } else { vol.name.clone() };
                         let resp = side_item(ui, &pal, UiIcon::Disk, &label, cwd == vol.mount_point, None)
@@ -946,7 +941,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                 // Saved searches
                 let saved = app.prefs.saved_searches.clone();
                 if !saved.is_empty() {
-                    ui_util::section_title(ui, "Saved Searches", &pal);
+                    sidebar_heading(ui, "Saved Searches", &pal);
                     for s in saved {
                         let resp = side_item(ui, &pal, UiIcon::Search, &s.name, false, None).on_hover_text(&s.query);
                         if resp.clicked() {
@@ -969,7 +964,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                 // Workspaces
                 let workspaces = app.prefs.workspaces.clone();
                 if !workspaces.is_empty() {
-                    ui_util::section_title(ui, "Workspaces", &pal);
+                    sidebar_heading(ui, "Workspaces", &pal);
                     for (i, ws) in workspaces.iter().enumerate() {
                         let resp = side_item(ui, &pal, UiIcon::Dual, &ws.name, false, Some(&format!("{} tab{}", ws.tabs.len(), if ws.tabs.len() == 1 { "" } else { "s" })));
                         if resp.clicked() {
@@ -992,7 +987,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                 // Recent folders
                 let recents: Vec<(PathBuf, f64)> = app.prefs.frecency.top(util::now_unix(), 7);
                 if !recents.is_empty() {
-                    ui_util::section_title(ui, "Recent", &pal);
+                    sidebar_heading(ui, "Recent", &pal);
                     for (path, _score) in recents {
                         if !path.is_dir() || path == cwd {
                             continue;
@@ -1105,8 +1100,8 @@ pub fn inspector(ctx: &Context, app: &mut FilezApp) {
     let pal = app.palette;
     egui::SidePanel::right("filez-inspector")
         .resizable(true)
-        .default_width(306.0)
-        .width_range(240.0..=440.0)
+        .default_width(218.0)
+        .width_range(170.0..=360.0)
         .frame(
             Frame::new()
                 .fill(col(pal.inspector))
@@ -1146,24 +1141,22 @@ fn inspector_body(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
         return;
     };
 
-    // ---- Header ----
-    ui.add_space(2.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(42.0, 42.0), Sense::hover());
-        let folder_col = col(pal.accent);
+    // Center the large preview above the file details.
+    ui.add_space(10.0);
+    ui.vertical_centered(|ui| {
+        let size = (ui.available_width() - 20.0).clamp(72.0, 144.0);
+        let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(size, size), Sense::hover());
         let thumb = if entry.kind == filez_core::model::FileKind::Image && filez_core::preview::is_raster_image(&entry.path) {
-            let bucket = crate::thumbs::BUCKET_SMALL;
+            let bucket = crate::thumbs::BUCKET_GALLERY;
             app.thumbs.request(&entry.path, bucket);
             app.thumbs.ready(&entry.path, bucket)
         } else {
             None
         };
-        icons::entry_icon(ui.painter(), icon_rect, &entry, folder_col, thumb, &mut app.system_icons);
-        ui.vertical(|ui| {
-            ui.add(Label::new(RichText::new(&entry.name).size(14.0).strong().color(col(pal.text))).wrap());
-            ui.add(Label::new(RichText::new(entry.kind_label()).size(11.5).color(col(pal.text_secondary))).wrap());
-        });
+        icons::entry_icon(ui.painter(), icon_rect, &entry, col(pal.accent), thumb, &mut app.system_icons);
+        ui.add_space(8.0);
+        ui.add(Label::new(RichText::new(&entry.name).size(14.0).strong().color(col(pal.text))).wrap());
+        ui.add(Label::new(RichText::new(entry.kind_label()).size(11.5).color(col(pal.text_secondary))).wrap());
     });
     if sel_count > 1 {
         ui.add_space(4.0);
@@ -1502,7 +1495,15 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                     });
                 });
             } else {
-                views::show_pane(ui, app, app.active_pane);
+                let pane = app.active_pane;
+                let dest = app.panes[pane].tab().cwd.clone();
+                let (_inner, payload) = ui.dnd_drop_zone::<InternalDragPayload, ()>(Frame::new(), |ui| {
+                    views::show_pane(ui, app, pane);
+                });
+                if let Some(payload) = payload {
+                    let kind = drag_transfer_kind(ui.input(|i| i.modifiers));
+                    apply_internal_drop(app, pane, None, &dest, payload.sources.clone(), kind);
+                }
             }
         });
 }

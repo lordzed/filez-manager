@@ -39,11 +39,10 @@ pub fn show_pane(ui: &mut Ui, app: &mut FilezApp, pane: usize) {
     let tab_idx = app.panes[pane].active.min(app.panes[pane].tabs.len() - 1);
     let rv = app.resolved_for_tab(pane, tab_idx);
     let searching = app.tab_at(pane, tab_idx).search.is_some();
+    let tagged = app.tab_at(pane, tab_idx).tag_filter.is_some();
     let mut view = if searching { app.prefs.view } else { rv.view };
     // Disk Usage measures a folder; on a search results tab show results as a list.
-    if searching && view == ViewMode::DiskUsage {
-        view = ViewMode::List;
-    }
+    view = results_view(view, searching || tagged);
     let pal = app.palette;
     ui.spacing_mut().item_spacing.y = 0.0;
     match view {
@@ -52,6 +51,14 @@ pub fn show_pane(ui: &mut Ui, app: &mut FilezApp, pane: usize) {
         ViewMode::Columns => show_columns(ui, app, pane, tab_idx, &pal),
         ViewMode::Gallery => show_gallery(ui, app, pane, tab_idx, &pal),
         ViewMode::DiskUsage => show_disk_usage(ui, app, pane, tab_idx, &pal),
+    }
+}
+
+fn results_view(view: ViewMode, showing_results: bool) -> ViewMode {
+    if showing_results && matches!(view, ViewMode::Columns | ViewMode::DiskUsage) {
+        ViewMode::List
+    } else {
+        view
     }
 }
 
@@ -83,6 +90,40 @@ fn hover_select(app: &mut FilezApp, pane: usize, tab_idx: usize, idx: usize, sel
         app.active_pane = pane;
         if let Some(tab) = app.panes[pane].tabs.get_mut(tab_idx) {
             tab.click_select(idx, ClickMods::default());
+        }
+    }
+}
+
+fn drag_source_paths(selection: &BTreeSet<PathBuf>, path: &Path) -> Vec<PathBuf> {
+    if selection.contains(path) {
+        selection.iter().cloned().collect()
+    } else {
+        vec![path.to_path_buf()]
+    }
+}
+
+fn entry_drag_and_drop(
+    ui: &Ui,
+    app: &mut FilezApp,
+    response: &egui::Response,
+    pane: usize,
+    tab_idx: usize,
+    entry: &FileEntry,
+) {
+    if response.drag_started_by(egui::PointerButton::Primary) {
+        let sources = app.panes[pane].tabs.get(tab_idx)
+            .map(|tab| drag_source_paths(&tab.selection, &entry.path))
+            .unwrap_or_else(|| vec![entry.path.clone()]);
+        response.dnd_set_drag_payload(InternalDragPayload { sources });
+    }
+    if entry.is_dir {
+        if response.dnd_hover_payload::<InternalDragPayload>().is_some() {
+            ui.painter().rect_stroke(response.rect.shrink(1.0), CornerRadius::same(5),
+                Stroke::new(1.5, col(app.palette.accent)), StrokeKind::Inside);
+        }
+        if let Some(payload) = response.dnd_release_payload::<InternalDragPayload>() {
+            let kind = crate::panels::drag_transfer_kind(ui.input(|i| i.modifiers));
+            crate::panels::apply_internal_drop(app, pane, None, &entry.path, payload.sources.clone(), kind);
         }
     }
 }
@@ -223,8 +264,26 @@ fn entry_menu(ui: &mut Ui, app: &mut FilezApp, pane: usize, entry: &FileEntry, s
     ui.separator();
     ui.menu_button("Color Tag", |ui| {
         for (color, label) in [("none", "Clear Tag"), ("red", "Red"), ("orange", "Orange"), ("yellow", "Yellow"), ("green", "Green"), ("blue", "Blue"), ("purple", "Purple")] {
-            if ui.button(label).clicked() {
-                app.prefs.set_color_tag(&entry.path, color);
+            let dot = tag_dot(Some(color));
+            let clicked = ui.horizontal(|ui| {
+                let (rect, dot_resp) = ui.allocate_exact_size(vec2(14.0, 16.0), Sense::click());
+                if dot != Color32::TRANSPARENT {
+                    ui.painter().circle_filled(rect.center(), 5.0, dot);
+                } else {
+                    icons::ui_icon(ui.painter(), rect, UiIcon::Close, col(app.palette.text_tertiary));
+                }
+                let selected = app.prefs.color_tag(&entry.path) == Some(color);
+                dot_resp.clicked() || ui.selectable_label(selected, label).clicked()
+            }).inner;
+            if clicked {
+                let paths: Vec<_> = app.panes[pane].tab().selection.iter().cloned().collect();
+                if paths.len() > 1 && paths.contains(&entry.path) {
+                    for path in paths {
+                        app.prefs.set_color_tag(&path, color);
+                    }
+                } else {
+                    app.prefs.set_color_tag(&entry.path, color);
+                }
                 app.save_prefs();
                 app.refresh_tag_filters();
                 ui.close_menu();
@@ -277,32 +336,36 @@ struct ListCols {
     size_w: f32,
     mod_w: f32,
     kind_w: f32,
+    location_w: f32,
     show_mod: bool,
     show_kind: bool,
     show_size: bool,
 }
 
-fn list_cols(width: f32) -> ListCols {
-    let show_mod = width >= 430.0;
-    let show_kind = width >= 640.0;
+fn list_cols(width: f32, show_locations: bool) -> ListCols {
+    let show_mod = width >= 390.0;
+    let show_kind = width >= 500.0;
     let show_size = width >= 300.0;
-    let size_w = if show_size { 82.0 } else { 0.0 };
-    let mod_w = if show_mod { 144.0 } else { 0.0 };
-    let kind_w = if show_kind { 120.0 } else { 0.0 };
-    let name_w = (width - 34.0 - size_w - mod_w - kind_w - 12.0).max(90.0);
-    ListCols { name_w, size_w, mod_w, kind_w, show_mod, show_kind, show_size }
+    let size_w = if show_size { 72.0 } else { 0.0 };
+    let mod_w = if show_mod { 116.0 } else { 0.0 };
+    let kind_w = if show_kind { 100.0 } else { 0.0 };
+    let location_w = if show_locations && width >= 620.0 { 125.0 } else { 0.0 };
+    let name_w = (width - 34.0 - size_w - mod_w - kind_w - location_w - 12.0).max(90.0);
+    ListCols { name_w, size_w, mod_w, kind_w, location_w, show_mod, show_kind, show_size }
 }
 
 fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal: &ThemePalette) {
     let width = ui.available_width();
-    let cols = list_cols(width);
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+    let show_locations = app.panes[pane].tabs[tab_idx].search.is_some()
+        || app.panes[pane].tabs[tab_idx].tag_filter.is_some();
+    let cols = list_cols(width, show_locations);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 23.0), Sense::click());
     let active = app.active_pane == pane;
     if resp.secondary_clicked() || resp.clicked() {
         app.active_pane = pane;
     }
-    let bg = mix(col(pal.content), col(pal.chrome), 0.75);
-    ui.painter().rect_filled(rect, CornerRadius::same(6), bg);
+    let bg = mix(col(pal.content), col(pal.chrome), 0.55);
+    ui.painter().rect_filled(rect, CornerRadius::ZERO, bg);
     let line_y = rect.bottom() - 0.5;
     ui.painter().line_segment([pos2(rect.left(), line_y), pos2(rect.right(), line_y)], Stroke::new(1.0_f32, col(pal.border)));
 
@@ -313,17 +376,21 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
     let mut click_rects: Vec<(Rect, SortKey, &str)> = Vec::new();
     let name_rect = Rect::from_min_max(pos2(rect.left(), rect.top()), pos2(rect.left() + 34.0 + cols.name_w, rect.bottom()));
     click_rects.push((name_rect, SortKey::Name, "Name"));
-    if cols.show_size {
-        let x0 = rect.left() + 34.0 + cols.name_w;
-        click_rects.push((Rect::from_min_max(pos2(x0, rect.top()), pos2(x0 + cols.size_w, rect.bottom())), SortKey::Size, "Size"));
-    }
     if cols.show_mod {
-        let x0 = rect.left() + 34.0 + cols.name_w + cols.size_w;
+        let x0 = rect.left() + 34.0 + cols.name_w;
         click_rects.push((Rect::from_min_max(pos2(x0, rect.top()), pos2(x0 + cols.mod_w, rect.bottom())), SortKey::Modified, "Date Modified"));
+    }
+    if cols.show_size {
+        let x0 = rect.left() + 34.0 + cols.name_w + cols.mod_w;
+        click_rects.push((Rect::from_min_max(pos2(x0, rect.top()), pos2(x0 + cols.size_w, rect.bottom())), SortKey::Size, "Size"));
     }
     if cols.show_kind {
         let x0 = rect.left() + 34.0 + cols.name_w + cols.size_w + cols.mod_w;
         click_rects.push((Rect::from_min_max(pos2(x0, rect.top()), pos2(x0 + cols.kind_w, rect.bottom())), SortKey::Kind, "Kind"));
+    }
+    if cols.location_w > 0.0 {
+        let x = rect.left() + 34.0 + cols.name_w + cols.mod_w + cols.size_w + cols.kind_w;
+        ui.painter().text(pos2(x + 8.0, cy), Align2::LEFT_CENTER, "Where", font.clone(), text_color);
     }
 
     let mut clicked: Option<SortKey> = None;
@@ -357,7 +424,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
     let _ = active;
 }
 
-fn tag_dot(tag: Option<&str>) -> Color32 {
+pub(crate) fn tag_dot(tag: Option<&str>) -> Color32 {
     match tag {
         Some("red") => Color32::from_rgb(220, 80, 70),
         Some("orange") => Color32::from_rgb(235, 145, 55),
@@ -392,7 +459,7 @@ fn paint_list_row(
         None => (false, false),
     };
     let id = ui.id().with(("list-row", pane, tab_idx, idx));
-    let resp = ui.interact(rect, id, Sense::click());
+    let resp = ui.interact(rect, id, Sense::click_and_drag());
     let hovered = resp.hovered();
     let fill = if selected {
         col(pal.selection)
@@ -407,8 +474,8 @@ fn paint_list_row(
     if fill != Color32::TRANSPARENT {
         painter.rect_filled(rect, CornerRadius::ZERO, fill);
     }
-    if is_cursor {
-        painter.rect_stroke(rect.shrink(1.0), CornerRadius::same(5), Stroke::new(1.0_f32, col(pal.accent)), StrokeKind::Inside);
+    if is_cursor && !selected && app.panes[pane].tabs[tab_idx].selection.len() > 1 {
+        painter.rect_stroke(rect.shrink(1.0), CornerRadius::ZERO, Stroke::new(1.0_f32, col(pal.accent)), StrokeKind::Inside);
     }
     let fg = if selected { col(pal.selected_text) } else { col(pal.text) };
     let fg2 = if selected { alpha(col(pal.selected_text), 210) } else { col(pal.text_secondary) };
@@ -436,37 +503,30 @@ fn paint_list_row(
     }
 
     let mut x_col = rect.left() + 34.0 + cols.name_w;
-    if cols.show_size {
-        let size_text = entry.size_text(&app.dir_sizes).unwrap_or_default();
-        painter.text(pos2(x_col + cols.size_w - 10.0, cy), Align2::RIGHT_CENTER, size_text, FontId::proportional(12.0), fg2);
-        x_col += cols.size_w;
-    }
     if cols.show_mod {
         let modified = util::format_modified(entry.modified);
         let text = ui_util::fit_px(&modified, cols.mod_w - 12.0, 6.6);
         painter.text(pos2(x_col + 8.0, cy), Align2::LEFT_CENTER, text, FontId::proportional(12.0), fg2);
         x_col += cols.mod_w;
     }
+    if cols.show_size {
+        let size_text = entry.size_text(&app.dir_sizes).unwrap_or_default();
+        painter.text(pos2(x_col + cols.size_w - 10.0, cy), Align2::RIGHT_CENTER, size_text, FontId::proportional(12.0), fg2);
+        x_col += cols.size_w;
+    }
     if cols.show_kind {
         let kind = entry.kind_label();
         let text = ui_util::fit_px(&kind, cols.kind_w - 12.0, 6.7);
         painter.text(pos2(x_col + 8.0, cy), Align2::LEFT_CENTER, text, FontId::proportional(12.0), fg2);
+        x_col += cols.kind_w;
+    }
+    if cols.location_w > 0.0 {
+        let location = entry.path.parent().map(util::abbreviate_home).unwrap_or_default();
+        let text = ui_util::fit_px(&location, cols.location_w - 12.0, 6.7);
+        painter.text(pos2(x_col + 8.0, cy), Align2::LEFT_CENTER, text, FontId::proportional(12.0), fg2);
     }
 
-    if resp.drag_started_by(egui::PointerButton::Primary) {
-        let sources = app.panes[pane].tabs.get(tab_idx)
-            .map(|tab| {
-                if tab.selection.is_empty() {
-                    vec![entry.path.clone()]
-                } else if tab.selection.contains(&entry.path) {
-                    tab.selection.iter().cloned().collect::<Vec<_>>()
-                } else {
-                    vec![entry.path.clone()]
-                }
-            })
-            .unwrap_or_else(|| vec![entry.path.clone()]);
-        resp.dnd_set_drag_payload(InternalDragPayload { sources });
-    }
+    entry_drag_and_drop(ui, app, &resp, pane, tab_idx, &entry);
 
     if resp.double_clicked() {
         open_entry_at(app, pane, tab_idx, idx);
@@ -498,6 +558,7 @@ fn show_list(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal: 
     let tab = app.panes[pane].tabs.get(tab_idx);
     let n = tab.map(|t| t.entries.len()).unwrap_or(0);
     let search_raw = tab.and_then(|t| t.search.as_ref().map(|s| s.raw.clone()));
+    let show_locations = tab.map(|t| t.search.is_some() || t.tag_filter.is_some()).unwrap_or(false);
     if n == 0 {
         let (icon, title, detail) = if let Some(raw) = &search_raw {
             if raw.trim().is_empty() {
@@ -515,7 +576,7 @@ fn show_list(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal: 
     list_header(ui, app, pane, tab_idx, pal);
 
     let row_h = app.prefs.row_density.row_height();
-    let cols = list_cols(ui.available_width());
+    let cols = list_cols(ui.available_width(), show_locations);
     let tab_id = app.panes[pane].tabs[tab_idx].id;
     let scroll_target = app.panes[pane].tabs[tab_idx].scroll_to.take();
     let mut area = ScrollArea::vertical()
@@ -747,7 +808,7 @@ fn paint_icon_tile(
         None => (false, false),
     };
     let plate = tile_rect.shrink2(vec2(4.0, 3.0));
-    let resp = ui.interact(tile_rect, ui.id().with(("icon-tile", pane, tab_idx, idx)), Sense::click());
+    let resp = ui.interact(tile_rect, ui.id().with(("icon-tile", pane, tab_idx, idx)), Sense::click_and_drag());
     let hovered = resp.hovered();
     let painter = ui.painter();
     let fill = if selected {
@@ -814,20 +875,7 @@ fn paint_icon_tile(
         sub_fg,
     );
 
-    if resp.drag_started_by(egui::PointerButton::Primary) {
-        let sources = app.panes[pane].tabs.get(tab_idx)
-            .map(|tab| {
-                if tab.selection.is_empty() {
-                    vec![entry.path.clone()]
-                } else if tab.selection.contains(&entry.path) {
-                    tab.selection.iter().cloned().collect::<Vec<_>>()
-                } else {
-                    vec![entry.path.clone()]
-                }
-            })
-            .unwrap_or_else(|| vec![entry.path.clone()]);
-        resp.dnd_set_drag_payload(InternalDragPayload { sources });
-    }
+    entry_drag_and_drop(ui, app, &resp, pane, tab_idx, &entry);
 
     if resp.double_clicked() {
         open_entry_at(app, pane, tab_idx, idx);
@@ -1018,7 +1066,7 @@ fn show_columns(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
                                             active_child.as_deref() == Some(e.path.as_path())
                                         };
                                         let is_cursor = is_current && cursor_idx == Some(i);
-                                        let (rect, resp) = ui.allocate_exact_size(vec2(w, row_h), Sense::click());
+                                        let (rect, resp) = ui.allocate_exact_size(vec2(w, row_h), Sense::click_and_drag());
                                         let fill = if selected {
                                             col(pal.selection)
                                         } else if resp.hovered() {
@@ -1044,6 +1092,7 @@ fn show_columns(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
                                         }
                                         let text = ui_util::fit_px(&e.name, (w - 52.0).max(20.0), 6.9);
                                         painter.text(pos2(rect.left() + 27.0, cy), Align2::LEFT_CENTER, text, FontId::proportional(12.5), fg);
+                                        entry_drag_and_drop(ui, app, &resp, pane, tab_idx, e);
                                         let mods = click_mods(ui);
                                         if is_current {
                                             if resp.double_clicked() {
@@ -1304,7 +1353,7 @@ fn show_gallery(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
                     content_rect.min + vec2(idx as f32 * tile_w + 3.0, 2.0),
                     vec2(tile_w - 8.0, tile_h - 6.0),
                 );
-                let resp = ui.interact(tile_rect, ui.id().with(("strip-tile", tab_id, idx)), Sense::click());
+                let resp = ui.interact(tile_rect, ui.id().with(("strip-tile", tab_id, idx)), Sense::click_and_drag());
                 let fill = if selected {
                     col(pal.selection)
                 } else if resp.hovered() {
@@ -1342,6 +1391,7 @@ fn show_gallery(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pa
                     FontId::proportional(11.5),
                     fg,
                 );
+                entry_drag_and_drop(ui, app, &resp, pane, tab_idx, &e);
                 if resp.double_clicked() {
                     open_entry_at(app, pane, tab_idx, idx);
                 } else if resp.clicked() {
@@ -1752,3 +1802,25 @@ fn show_disk_usage(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize,
 }
 
 // VIEWS_CONTINUE
+
+#[cfg(test)]
+mod tests {
+    use super::{drag_source_paths, results_view, ViewMode};
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn dragging_a_selected_file_includes_the_selection() {
+        let selection = BTreeSet::from([PathBuf::from("/a"), PathBuf::from("/b")]);
+        assert_eq!(drag_source_paths(&selection, Path::new("/a")), vec![PathBuf::from("/a"), PathBuf::from("/b")]);
+        assert_eq!(drag_source_paths(&selection, Path::new("/c")), vec![PathBuf::from("/c")]);
+    }
+
+    #[test]
+    fn tag_and_search_results_use_a_flat_view() {
+        assert_eq!(results_view(ViewMode::Columns, true), ViewMode::List);
+        assert_eq!(results_view(ViewMode::DiskUsage, true), ViewMode::List);
+        assert_eq!(results_view(ViewMode::Columns, false), ViewMode::Columns);
+        assert_eq!(results_view(ViewMode::Icons, true), ViewMode::Icons);
+    }
+}

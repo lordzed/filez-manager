@@ -482,7 +482,9 @@ impl FilezApp {
     pub fn save_prefs(&mut self) {
         self.prefs.dual_pane = self.dual;
         self.prefs.inspector_open = self.inspector_open;
-        let _ = self.prefs.save(&self.paths.prefs_file());
+        if let Err(err) = self.prefs.save(&self.paths.prefs_file()) {
+            self.push_toast(format!("Couldn’t save preferences: {err}"), ToastKind::Error);
+        }
     }
 
     pub fn persist(&mut self) {
@@ -1015,6 +1017,13 @@ impl FilezApp {
     pub fn undo_last(&mut self) {
         match self.log.undo_last(&self.trash) {
             Ok(outcome) => {
+                if let Some(action) = self.log.entries().iter().find(|e| e.id == outcome.entry_id).map(|e| &e.action) {
+                    let moves = Self::tag_moves(action, true);
+                    if !moves.is_empty() {
+                        self.prefs.relocate_color_tags(&moves);
+                        self.save_prefs();
+                    }
+                }
                 let _ = self.log.save();
                 self.push_toast(format!("Undid: {}", outcome.description), ToastKind::Success);
                 self.thumbs.clear();
@@ -1022,6 +1031,16 @@ impl FilezApp {
             }
             Err(err) => self.push_toast(err.to_string(), ToastKind::Error),
         }
+    }
+
+    fn tag_moves(action: &UndoAction, reverse: bool) -> Vec<(PathBuf, PathBuf)> {
+        let pairs: Vec<_> = match action {
+            UndoAction::Rename { from, to } => vec![(from.clone(), to.clone())],
+            UndoAction::BatchRename { pairs } => pairs.iter().map(|p| (p.before.clone(), p.after.clone())).collect(),
+            UndoAction::Move { moves, .. } => moves.iter().map(|p| (p.from.clone(), p.to.clone())).collect(),
+            _ => Vec::new(),
+        };
+        if reverse { pairs.into_iter().map(|(from, to)| (to, from)).collect() } else { pairs }
     }
 
     /// Ask for a transfer, showing the conflict dialog when needed.
@@ -1121,6 +1140,8 @@ impl FilezApp {
         }
         match fs::rename(&dlg.path, &dest) {
             Ok(()) => {
+                self.prefs.relocate_color_tags(&[(dlg.path.clone(), dest.clone())]);
+                self.save_prefs();
                 let old = dlg.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 self.log.record(UndoAction::Rename { from: dlg.path.clone(), to: dest.clone() }, format!("Renamed “{old}” to “{name}”"));
                 let _ = self.log.save();
@@ -1258,6 +1279,9 @@ impl FilezApp {
         }
         let pairs = batch_rename::apply_rename_plan(&plan).map_err(|e| e.to_string())?;
         let n = pairs.len();
+        let moves: Vec<_> = pairs.iter().map(|p| (p.before.clone(), p.after.clone())).collect();
+        self.prefs.relocate_color_tags(&moves);
+        self.save_prefs();
         self.log.record(UndoAction::BatchRename { pairs }, format!("Batch renamed {n} item{}", if n == 1 { "" } else { "s" }));
         let _ = self.log.save();
         let parents: Vec<PathBuf> = state.paths.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
@@ -2387,6 +2411,18 @@ impl FilezApp {
         match &job.state {
             TransferState::Completed => {
                 if let Some((action, desc)) = self.transfers.take_undo(job.id) {
+                    if job.kind == TransferKind::Move {
+                        let mut moves = Self::tag_moves(&action, false);
+                        // Cross-filesystem moves can be recorded as individual children.
+                        // Include completed top-level moves to retain tags on the folder itself.
+                        for (source, destination) in job.sources.iter().zip(&job.destinations) {
+                            if source.symlink_metadata().is_err() && destination.symlink_metadata().is_ok() {
+                                moves.push((source.clone(), destination.clone()));
+                            }
+                        }
+                        self.prefs.relocate_color_tags(&moves);
+                        self.save_prefs();
+                    }
                     self.log.record(action, desc);
                     let _ = self.log.save();
                 }

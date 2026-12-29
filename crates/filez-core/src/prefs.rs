@@ -73,7 +73,7 @@ impl RowDensity {
     pub fn row_height(self) -> f32 {
         match self {
             RowDensity::Compact => 22.0,
-            RowDensity::Regular => 28.0,
+            RowDensity::Regular => 24.0,
             RowDensity::Comfortable => 34.0,
         }
     }
@@ -329,6 +329,29 @@ impl Prefs {
         self.color_tags.get(&key).map(String::as_str)
     }
 
+    /// Move tags with renamed or moved files and folders, including descendants.
+    /// Apply all pairs against the original paths so batch swaps work correctly.
+    pub fn relocate_color_tags(&mut self, moves: &[(PathBuf, PathBuf)]) {
+        let moves: Vec<_> = moves.iter()
+            .map(|(from, to)| (crate::util::clean_path(from), crate::util::clean_path(to)))
+            .collect();
+        let mut relocated = Vec::new();
+        self.color_tags.retain(|key, color| {
+            let path = Path::new(key);
+            let best = moves.iter()
+                .filter_map(|(from, to)| path.strip_prefix(from).ok().map(|suffix| (from, to, suffix)))
+                .max_by_key(|(from, _, _)| from.components().count());
+            if let Some((_, to, suffix)) = best {
+                let destination = if suffix.as_os_str().is_empty() { to.clone() } else { to.join(suffix) };
+                relocated.push((destination.to_string_lossy().into_owned(), color.clone()));
+                false
+            } else {
+                true
+            }
+        });
+        self.color_tags.extend(relocated);
+    }
+
     pub fn remove_favorite(&mut self, path: &Path) {
         let path = PathBuf::from(crate::util::expand_clean(path));
         self.favorites.retain(|p| p != &path);
@@ -455,6 +478,26 @@ impl AppPaths {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relocating_tags_preserves_descendants_and_batch_swaps() {
+        let mut prefs = Prefs::default();
+        prefs.set_color_tag(Path::new("/a"), "red");
+        prefs.set_color_tag(Path::new("/a/child.txt"), "green");
+        prefs.set_color_tag(Path::new("/b"), "blue");
+        prefs.set_color_tag(Path::new("/another"), "purple");
+
+        prefs.relocate_color_tags(&[
+            (PathBuf::from("/a"), PathBuf::from("/b")),
+            (PathBuf::from("/b"), PathBuf::from("/a")),
+        ]);
+
+        assert_eq!(prefs.color_tag(Path::new("/a")), Some("blue"));
+        assert_eq!(prefs.color_tag(Path::new("/b")), Some("red"));
+        assert_eq!(prefs.color_tag(Path::new("/b/child.txt")), Some("green"));
+        assert_eq!(prefs.color_tag(Path::new("/a/child.txt")), None);
+        assert_eq!(prefs.color_tag(Path::new("/another")), Some("purple"));
+    }
 
     #[test]
     fn prefs_roundtrip_and_folder_overrides() {
