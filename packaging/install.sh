@@ -14,6 +14,8 @@ DESTDIR=${DESTDIR:-}
 BIN_DIR="$DESTDIR$PREFIX/bin"
 APP_DIR="$DESTDIR$PREFIX/share/applications"
 ICON_BASE="$DESTDIR$PREFIX/share/icons/hicolor"
+META_DIR="$DESTDIR$PREFIX/share/metainfo"
+APP_ID=com.gitlab.lzzed07.FileZManager
 
 if ! command -v cargo >/dev/null 2>&1; then
     echo "error: cargo was not found. Install Rust from https://rustup.rs and try again." >&2
@@ -24,7 +26,8 @@ echo "Building filez-manager (release)…"
 cargo build --release --manifest-path "$ROOT/Cargo.toml" -p filez-manager
 
 install -Dm755 "$ROOT/target/release/filez-manager" "$BIN_DIR/filez-manager"
-install -Dm644 "$ROOT/packaging/filez-manager.desktop" "$APP_DIR/filez-manager.desktop"
+install -Dm644 "$ROOT/packaging/$APP_ID.desktop" "$APP_DIR/$APP_ID.desktop"
+install -Dm644 "$ROOT/packaging/$APP_ID.metainfo.xml" "$META_DIR/$APP_ID.metainfo.xml"
 for size in 16 24 32 48 64 128 256 512 1024; do
     install -Dm644 "$ROOT/packaging/hicolor/${size}x${size}/apps/filez-manager.png" \
         "$ICON_BASE/${size}x${size}/apps/filez-manager.png"
@@ -43,7 +46,7 @@ fi
 echo
 echo "Installed FileZ Manager:"
 echo "  binary : $BIN_DIR/filez-manager"
-echo "  menu   : $APP_DIR/filez-manager.desktop"
+echo "  menu   : $APP_DIR/$APP_ID.desktop"
 echo "  icons  : $ICON_BASE"
 case ":$PATH:" in
     *":$PREFIX/bin:"*) ;;

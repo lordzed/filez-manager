@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.gitlab.lzzed07.FileZManager</id>
+  <name>FileZ Manager</name>
+  <summary>Keyboard-first file manager for Linux</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>FileZ Manager is a native Linux file manager written in Rust. Browse files in list, icon, column, gallery and disk usage views, with tabs and dual panes for working across folders.</p>
+    <p>Find files with indexed search, organize them with color tags, and preview content with Quick Look. The transfer queue supports pausing and resuming copy and move operations. Other tools include batch renaming, duplicate finding and a command palette.</p>
+  </description>
+  <launchable type="desktop-id">com.gitlab.lzzed07.FileZManager.desktop</launchable>
+  <provides>
+    <binary>filez-manager</binary>
+  </provides>
+  <url type="homepage">https://gitlab.com/lzzed07/filez-manager</url>
+  <url type="bugtracker">https://gitlab.com/lzzed07/filez-manager/-/issues</url>
+  <developer id="com.gitlab.lzzed07">
+    <name>Lordzed</name>
+  </developer>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Dual-pane list view with the inspector</caption>
+      <image type="source">https://gitlab.com/lzzed07/filez-manager/-/raw/main/assets/screenshots/dual-pane-list.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Folder browsing in icon view</caption>
+      <image type="source">https://gitlab.com/lzzed07/filez-manager/-/raw/main/assets/screenshots/icon-view.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Background transfer queue</caption>
+      <image type="source">https://gitlab.com/lzzed07/filez-manager/-/raw/main/assets/screenshots/transfer-queue.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Trash management</caption>
+      <image type="source">https://gitlab.com/lzzed07/filez-manager/-/raw/main/assets/screenshots/trash.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Appearance and theme settings</caption>
+      <image type="source">https://gitlab.com/lzzed07/filez-manager/-/raw/main/assets/screenshots/settings.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.6" date="2026-12-29">
+      <description>
+        <p>Improves tag filtering, drag and drop, list sorting, and the toolbar and sidebar. System volumes are filtered from the volume list.</p>
+      </description>
+    </release>
+  </releases>
+</component>

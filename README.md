@@ -141,9 +141,9 @@ PREFIX=/usr/local sudo sh packaging/install.sh
 ```
 
 The script checks for Cargo, builds the release binary and uses `install -D`
-to copy it to `$PREFIX/bin`, `filez-manager.desktop` to
-`$PREFIX/share/applications` (registered for folders via `inode/directory`) and
-the PNG icon set (16×16 through 1024×1024) to
+to copy it to `$PREFIX/bin`, the desktop entry to
+`$PREFIX/share/applications` (registered for folders via `inode/directory`),
+the AppStream metadata to `$PREFIX/share/metainfo`, and the PNG icon set (16×16 through 1024×1024) to
 `$PREFIX/share/icons/hicolor/<size>x<size>/apps`. It then refreshes the
 desktop/icon caches when those tools exist. `DESTDIR` is supported for
 distribution packaging (for example `DESTDIR=/tmp/stage PREFIX=/usr sh

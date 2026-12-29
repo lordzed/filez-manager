@@ -18,7 +18,7 @@ pub use app::{LaunchOptions, FilezApp};
 pub fn run(options: LaunchOptions) -> Result<(), String> {
     let viewport = eframe::egui::ViewportBuilder::default()
         .with_title("FileZ Manager")
-        .with_app_id("filez-manager")
+        .with_app_id("com.gitlab.lzzed07.FileZManager")
         .with_inner_size([1280.0, 820.0])
         .with_min_inner_size([760.0, 480.0])
         .with_drag_and_drop(true);
