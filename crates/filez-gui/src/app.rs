@@ -668,8 +668,11 @@ impl FilezApp {
             let sizes = &self.dir_sizes;
             let prefs = &self.prefs;
             let tab = &mut self.panes[pane].tabs[idx];
-            load_folder(tab, hidden, &rv.sort, sizes);
-            tab.apply_tag_filter(prefs);
+            if tab.tag_filter.is_some() {
+                load_tagged(tab, prefs, &rv.sort, sizes);
+            } else {
+                load_folder(tab, hidden, &rv.sort, sizes);
+            }
         }
         if self.prefs.folder_sizes && !searching {
             self.request_sizes_in_tab(pane, idx, force_sizes);
@@ -700,6 +703,9 @@ impl FilezApp {
         } else {
             Some(tag.to_string())
         };
+        tab.search = None;
+        self.search_input.clear();
+        self.search_dirty_at = None;
         self.refresh_tab(pane, idx, false);
     }
 
@@ -822,16 +828,10 @@ impl FilezApp {
             return;
         }
         let raw = raw.trim().to_string();
-        let cwd = self.panes[pane].tabs[idx].cwd.clone();
         if raw.is_empty() {
             let tab = &mut self.panes[pane].tabs[idx];
             if tab.search.take().is_some() || tab.entries.is_empty() {
-                let rv = self.prefs.resolved_view(&cwd);
-                let hidden = self.prefs.hidden_files;
-                load_folder(tab, hidden, &rv.sort, &self.dir_sizes);
-            }
-            if self.prefs.folder_sizes {
-                self.request_sizes_in_tab(pane, idx, false);
+                self.refresh_tab(pane, idx, false);
             }
             return;
         }
@@ -2459,7 +2459,7 @@ impl FilezApp {
 
     fn update_title(&mut self, ctx: &Context) {
         let tab = self.active_tab();
-        let title = if tab.search.is_some() {
+        let title = if tab.search.is_some() || tab.tag_filter.is_some() {
             format!("{} — FileZ Manager", tab.title())
         } else {
             format!("{} — FileZ Manager", tab.cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| tab.cwd.display().to_string()))

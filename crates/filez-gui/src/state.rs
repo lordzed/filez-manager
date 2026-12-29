@@ -175,7 +175,7 @@ pub struct Tab {
     pub typeahead_at: f64,
     pub last_cols: usize,
     pub preview_dir: Option<(PathBuf, Vec<String>)>,
-    /// Sidebar color-tag filter applied to this tab only.
+    /// Sidebar color-tag view applied to this tab only.
     pub tag_filter: Option<String>,
 }
 
@@ -228,6 +228,8 @@ impl Tab {
             } else {
                 format!("Search · {short}")
             }
+        } else if let Some(tag) = &self.tag_filter {
+            format!("Tag · {tag}")
         } else {
             let shown = util::display_path(&self.cwd);
             if shown.is_empty() {
@@ -427,6 +429,26 @@ pub fn load_folder(tab: &mut Tab, show_hidden: bool, sort: &SortSpec, dir_sizes:
         .or(if tab.entries.is_empty() { None } else { Some(0) });
     tab.anchor = tab.cursor;
     tab.scroll_to = prev_scroll;
+    tab.preview_dir = None;
+}
+
+/// Load tagged paths from all folders, keeping selection on surviving entries.
+pub fn load_tagged(tab: &mut Tab, prefs: &Prefs, sort: &SortSpec, dir_sizes: &HashMap<PathBuf, u64>) {
+    let Some(tag) = tab.tag_filter.as_deref() else { return };
+    let prev_sel = tab.selection.clone();
+    let prev_cursor = tab.cursor.and_then(|i| tab.entries.get(i)).map(|e| e.path.clone());
+    let mut entries: Vec<_> = prefs.color_tags.iter()
+        .filter(|(_, color)| color.as_str() == tag)
+        .filter_map(|(path, _)| FileEntry::from_path(Path::new(path)).ok())
+        .collect();
+    model::sort_entries(&mut entries, sort, dir_sizes);
+    tab.entries = entries;
+    tab.error = None;
+    tab.selection = tab.entries.iter().filter(|e| prev_sel.contains(&e.path)).map(|e| e.path.clone()).collect();
+    tab.cursor = prev_cursor.and_then(|p| tab.entries.iter().position(|e| e.path == p))
+        .or(if tab.entries.is_empty() { None } else { Some(0) });
+    tab.anchor = tab.cursor;
+    tab.scroll_to = tab.cursor;
     tab.preview_dir = None;
 }
 
@@ -898,39 +920,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tag_filter_is_per_tab_and_reloads_unfiltered_entries() {
+    fn tag_view_includes_other_folders_and_restores_folder_listing() {
         let dir = tempfile::tempdir().unwrap();
+        let other_dir = dir.path().join("other");
+        std::fs::create_dir(&other_dir).unwrap();
         let red = dir.path().join("red.txt");
+        let remote_red = other_dir.join("red.txt");
         let plain = dir.path().join("plain.txt");
-        std::fs::write(&red, "red").unwrap();
-        std::fs::write(&plain, "plain").unwrap();
+        let blue = other_dir.join("blue.txt");
+        for path in [&red, &remote_red, &plain, &blue] {
+            std::fs::write(path, "contents").unwrap();
+        }
 
         let mut prefs = Prefs::default();
         prefs.set_color_tag(&red, "red");
-
-        let mut tab = Tab::new(1, dir.path());
+        prefs.set_color_tag(&remote_red, "red");
+        prefs.set_color_tag(&blue, "blue");
+        prefs.set_color_tag(&other_dir.join("missing.txt"), "red");
         let sort = SortSpec::default();
-        load_folder(&mut tab, true, &sort, &HashMap::new());
-        assert_eq!(tab.entries.len(), 2);
+        let sizes = HashMap::new();
+        let mut tab = Tab::new(1, dir.path());
+        load_folder(&mut tab, true, &sort, &sizes);
         tab.selection.insert(plain.clone());
         tab.cursor = Some(tab.entries.iter().position(|e| e.path == plain).unwrap());
 
         tab.tag_filter = Some("red".into());
-        tab.apply_tag_filter(&prefs);
-        assert_eq!(tab.entries.len(), 1);
-        assert_eq!(tab.entries[0].path, red);
+        load_tagged(&mut tab, &prefs, &sort, &sizes);
+        assert_eq!(tab.entries.len(), 2);
+        assert!(tab.entries.iter().any(|e| e.path == red));
+        assert!(tab.entries.iter().any(|e| e.path == remote_red));
         assert!(tab.selection.is_empty());
-        assert_eq!(tab.cursor, Some(0));
 
-        let mut other = Tab::new(2, dir.path());
+        let other = Tab::new(2, dir.path());
         assert!(other.tag_filter.is_none());
-        load_folder(&mut other, true, &sort, &HashMap::new());
-        other.apply_tag_filter(&prefs);
-        assert_eq!(other.entries.len(), 2);
+        prefs.set_color_tag(&red, "none");
+        load_tagged(&mut tab, &prefs, &sort, &sizes);
+        assert_eq!(tab.entries.len(), 1);
+        assert_eq!(tab.entries[0].path, remote_red);
 
         tab.tag_filter = None;
-        load_folder(&mut tab, true, &sort, &HashMap::new());
-        tab.apply_tag_filter(&prefs);
-        assert_eq!(tab.entries.len(), 2);
+        load_folder(&mut tab, true, &sort, &sizes);
+        assert!(tab.entries.iter().any(|e| e.path == plain));
+        assert!(!tab.entries.iter().any(|e| e.path == remote_red));
     }
 }
