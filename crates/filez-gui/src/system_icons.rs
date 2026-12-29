@@ -264,6 +264,12 @@ fn rasterize(path: &Path) -> Option<(usize, usize, Vec<u8>, bool)> {
     }
 }
 
+impl Default for SystemIcons {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SystemIcons {
     pub fn new() -> Self {
         let roots = icon_roots();
@@ -334,7 +340,7 @@ impl SystemIcons {
                 .find_map(|name| self.find(name).and_then(|path| rasterize(&path)))
                 .map(|(w, h, mut rgba, premultiplied)| {
                     if symbolic {
-                        for pixel in rgba.chunks_exact_mut(4) {
+                        for pixel in rgba.as_chunks_mut::<4>().0 {
                             let alpha = pixel[3];
                             pixel.copy_from_slice(&[alpha, alpha, alpha, alpha]);
                         }

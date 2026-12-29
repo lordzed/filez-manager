@@ -235,7 +235,7 @@ fn toolbar_row(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
         let show_view = if app.active_tab().search.is_some() { app.prefs.view } else { rv.view };
         Frame::new()
             .fill(col(pal.content))
-            .stroke(Stroke::new(1.0, col(pal.border)))
+            .stroke(Stroke::new(1.0_f32, col(pal.border)))
             .corner_radius(CornerRadius::same(7))
             .inner_margin(Margin::same(1))
             .show(ui, |ui| {
@@ -440,7 +440,7 @@ fn location_bar(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32,
     let mut edit = false;
     Frame::new()
         .fill(mix(col(pal.content), col(pal.chrome), 0.18))
-        .stroke(Stroke::new(1.0, col(pal.border)))
+        .stroke(Stroke::new(1.0_f32, col(pal.border)))
         .corner_radius(CornerRadius::same(9))
         .inner_margin(Margin::symmetric(7, 3))
         .show(ui, |ui| {
@@ -511,7 +511,7 @@ fn location_bar(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette, width: f32,
                     ui.painter().rect_filled(rect, CornerRadius::same(5), col(pal.hover));
                 }
                 let c = rect.center();
-                let stroke = Stroke::new(1.5, col(pal.text_secondary));
+                let stroke = Stroke::new(1.5_f32, col(pal.text_secondary));
                 ui.painter().line_segment([c + egui::vec2(-4.0, 4.0), c + egui::vec2(4.0, -4.0)], stroke);
                 ui.painter().line_segment([c + egui::vec2(1.5, -4.0), c + egui::vec2(4.0, -1.5)], stroke);
                 if response.on_hover_text("Edit location (Ctrl+L)").clicked() {

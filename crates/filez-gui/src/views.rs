@@ -119,7 +119,7 @@ fn entry_drag_and_drop(
     if entry.is_dir {
         if response.dnd_hover_payload::<InternalDragPayload>().is_some() {
             ui.painter().rect_stroke(response.rect.shrink(1.0), CornerRadius::same(5),
-                Stroke::new(1.5, col(app.palette.accent)), StrokeKind::Inside);
+                Stroke::new(1.5_f32, col(app.palette.accent)), StrokeKind::Inside);
         }
         if let Some(payload) = response.dnd_release_payload::<InternalDragPayload>() {
             let kind = crate::panels::drag_transfer_kind(ui.input(|i| i.modifiers));
@@ -367,7 +367,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
     painter.rect_filled(rect, CornerRadius::ZERO, mix(col(pal.content), col(pal.chrome), 0.55));
     painter.line_segment(
         [pos2(rect.left(), rect.bottom() - 0.5), pos2(rect.right(), rect.bottom() - 0.5)],
-        Stroke::new(1.0, col(pal.border)),
+        Stroke::new(1.0_f32, col(pal.border)),
     );
 
     let sorting = app.resolved_for_tab(pane, tab_idx).sort;
@@ -393,7 +393,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
         let pill = r.shrink2(vec2(3.0, 3.0));
         if selected {
             painter.rect_filled(pill, CornerRadius::same(6), mix(col(pal.content), col(pal.accent), 0.17));
-            painter.rect_stroke(pill, CornerRadius::same(6), Stroke::new(1.0, alpha(col(pal.accent), 95)), StrokeKind::Inside);
+            painter.rect_stroke(pill, CornerRadius::same(6), Stroke::new(1.0_f32, alpha(col(pal.accent), 95)), StrokeKind::Inside);
         } else if response.hovered() {
             painter.rect_filled(pill, CornerRadius::same(6), col(pal.hover));
         }
@@ -411,7 +411,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
         if right < rect.right() - 1.0 {
             painter.line_segment(
                 [pos2(right, rect.top() + 8.0), pos2(right, rect.bottom() - 8.0)],
-                Stroke::new(1.0, alpha(col(pal.border), 150)),
+                Stroke::new(1.0_f32, alpha(col(pal.border), 150)),
             );
         }
         let hint = if selected { "Click to reverse sort direction" } else { "Click to sort" };
