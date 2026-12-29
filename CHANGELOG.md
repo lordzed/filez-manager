@@ -2,6 +2,21 @@
 
 All notable changes to FileZ Manager are documented here.
 
+## [0.1.6] - 2026-12-29
+
+### Added
+- GitHub Actions Linux AppImage release pipeline alongside GitLab CI.
+- System desktop icon theme support for file and toolbar icons.
+- Cross-folder display of tagged items and a README screenshots section.
+
+### Fixed
+- Color-tag handling and drag-and-drop behavior, with the dual-pane toolbar restored.
+- List sorting and filtering of system volumes.
+
+### Changed
+- Refined toolbar and sidebar layout.
+- Linux AppImage releases are built and published to both GitLab and GitHub.
+
 ## [0.1.5] - 2026-12-28
 
 ### Added
