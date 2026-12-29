@@ -21,6 +21,28 @@ crates/
   filez-manager/  `filez-manager` binary: CLI + GUI launcher
 ```
 
+## Screenshots
+
+### Dual-pane list view
+
+![FileZ Manager showing two list panes and the inspector](assets/screenshots/dual-pane-list.png)
+
+### Icon view
+
+![FileZ Manager showing folders in icon view](assets/screenshots/icon-view.png)
+
+### Transfer queue
+
+![Transfer queue with progress, pause and cancel controls](assets/screenshots/transfer-queue.png)
+
+### Trash
+
+![Trash window with restore and delete controls](assets/screenshots/trash.png)
+
+### Appearance settings
+
+![Settings window showing available themes](assets/screenshots/settings.png)
+
 ## Highlights
 
 - **Five views** — Icons, List, Columns, Gallery and Disk Usage (a squarified
