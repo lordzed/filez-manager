@@ -2,6 +2,18 @@
 
 All notable changes to FileZ Manager are documented here.
 
+## [0.1.8] - 2026-12-29
+
+### Added
+- Default Apps settings for configuring desktop file associations, with AppImage and document type support.
+- Open With chooser application icons and a shortcut to set the default application.
+- Drag previews for file drags and folder drop targets in the sidebar.
+
+### Fixed
+- Default application saving and missing context-menu action icons.
+- Overlapping application icons and labels in the Default Apps settings page.
+- Clippy float literal warnings in the GUI.
+
 ## [0.1.7] - 2026-12-29
 
 ### Added

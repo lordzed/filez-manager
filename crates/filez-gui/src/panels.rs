@@ -720,7 +720,7 @@ fn highlight_drop_target(ui: &Ui, response: &egui::Response, pal: &ThemePalette)
     let rect = response.rect.shrink(1.0);
     ui.painter().rect_filled(rect, CornerRadius::same(5), alpha(col(pal.accent), 42));
     ui.painter().rect_stroke(
-        rect, CornerRadius::same(5), Stroke::new(1.5, col(pal.accent)), egui::StrokeKind::Inside,
+        rect, CornerRadius::same(5), Stroke::new(1.5_f32, col(pal.accent)), egui::StrokeKind::Inside,
     );
 }
 

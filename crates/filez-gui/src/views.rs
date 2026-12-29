@@ -168,7 +168,7 @@ pub(crate) fn show_drag_preview(ctx: &egui::Context, app: &mut FilezApp) {
     ));
     painter.rect_filled(rect.translate(vec2(1.0, 3.0)), CornerRadius::same(7), Color32::from_black_alpha(65));
     painter.rect_filled(rect, CornerRadius::same(7), col(pal.chrome));
-    painter.rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0, col(pal.border)), StrokeKind::Inside);
+    painter.rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0_f32, col(pal.border)), StrokeKind::Inside);
     let icon_rect = Rect::from_center_size(pos2(rect.left() + 17.0, rect.center().y), vec2(22.0, 22.0));
     icons::entry_icon(&painter, icon_rect, &payload.preview, folder_color(&pal), None, &mut app.system_icons);
     painter.galley(
@@ -478,7 +478,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
     painter.rect_filled(rect, CornerRadius::ZERO, mix(col(pal.content), col(pal.chrome), 0.55));
     painter.line_segment(
         [pos2(rect.left(), rect.bottom() - 0.5), pos2(rect.right(), rect.bottom() - 0.5)],
-        Stroke::new(1.0, col(pal.border)),
+        Stroke::new(1.0_f32, col(pal.border)),
     );
 
     let sorting = app.resolved_for_tab(pane, tab_idx).sort;
@@ -504,7 +504,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
         let pill = r.shrink2(vec2(3.0, 3.0));
         if selected {
             painter.rect_filled(pill, CornerRadius::same(6), mix(col(pal.content), col(pal.accent), 0.17));
-            painter.rect_stroke(pill, CornerRadius::same(6), Stroke::new(1.0, alpha(col(pal.accent), 95)), StrokeKind::Inside);
+            painter.rect_stroke(pill, CornerRadius::same(6), Stroke::new(1.0_f32, alpha(col(pal.accent), 95)), StrokeKind::Inside);
         } else if response.hovered() {
             painter.rect_filled(pill, CornerRadius::same(6), col(pal.hover));
         }
@@ -522,7 +522,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
         if right < rect.right() - 1.0 {
             painter.line_segment(
                 [pos2(right, rect.top() + 8.0), pos2(right, rect.bottom() - 8.0)],
-                Stroke::new(1.0, alpha(col(pal.border), 150)),
+                Stroke::new(1.0_f32, alpha(col(pal.border), 150)),
             );
         }
         let hint = if selected { "Click to reverse sort direction" } else { "Click to sort" };
