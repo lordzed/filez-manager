@@ -689,6 +689,12 @@ fn search_info_strip(ui: &mut Ui, app: &mut FilezApp) {
 // Sidebar
 // ---------------------------------------------------------------------------
 
+fn recent_folder_label(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Root".to_owned())
+}
+
 fn side_item(ui: &mut Ui, pal: &ThemePalette, icon: UiIcon, label: &str, active: bool, trailing: Option<&str>) -> egui::Response {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 24.0), Sense::click());
@@ -1042,8 +1048,8 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                         if !path.is_dir() || path == cwd {
                             continue;
                         }
-                        let label = util::display_path(&path);
-                        let resp = side_item(ui, &pal, UiIcon::Folder, &label, false, None).on_hover_text(path.to_string_lossy().to_string());
+                        let label = recent_folder_label(&path);
+                        let resp = side_item(ui, &pal, UiIcon::Folder, &label, false, None);
                         if resp.clicked() {
                             app.act(Action::GoTo(path.clone()));
                         }
@@ -1573,9 +1579,17 @@ pub fn _keep_mix_import(c: Color32) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{drag_transfer_kind, visible_crumbs};
+    use super::{drag_transfer_kind, recent_folder_label, visible_crumbs};
+    use std::path::Path;
     use eframe::egui::Modifiers;
     use filez_core::ops::TransferKind;
+
+    #[test]
+    fn recent_labels_show_only_the_final_folder() {
+        assert_eq!(recent_folder_label(Path::new("/var/home/user/Desktop")), "Desktop");
+        assert_eq!(recent_folder_label(Path::new("/var/home/user/Projects/App")), "App");
+        assert_eq!(recent_folder_label(Path::new("/")), "Root");
+    }
 
     #[test]
     fn breadcrumbs_keep_current_folder_and_expose_omitted_ancestors() {
