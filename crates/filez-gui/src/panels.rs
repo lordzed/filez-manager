@@ -17,7 +17,7 @@ use filez_core::util;
 use crate::app::FilezApp;
 use crate::icons::{self, UiIcon};
 use crate::preview_ui;
-use crate::state::{Action, InternalDragPayload, ToastKind};
+use crate::state::{Action, DropMenu, InternalDragPayload, ToastKind};
 use crate::theme_map::{alpha, col, mix};
 use crate::util as ui_util;
 use crate::views;
@@ -52,41 +52,124 @@ pub fn top_bar(ctx: &Context, app: &mut FilezApp) {
         });
 }
 
-pub(crate) fn drag_transfer_kind(modifiers: egui::Modifiers) -> TransferKind {
-    let copy_mod = modifiers.ctrl || modifiers.command;
-    if modifiers.shift && !copy_mod {
-        TransferKind::Move
-    } else {
-        TransferKind::Copy
-    }
-}
-
 pub(crate) fn apply_internal_drop(
     app: &mut FilezApp,
     pane_idx: usize,
     tab_idx: Option<usize>,
     dest: &Path,
     sources: Vec<PathBuf>,
-    kind: TransferKind,
+    ctx: &Context,
 ) {
+    if sources.is_empty() { return; }
     app.active_pane = pane_idx;
     if let Some(idx) = tab_idx {
         app.set_active_tab(pane_idx, idx);
     }
-    if kind == TransferKind::Move && sources.iter().all(|p| p.parent() == Some(dest)) {
-        app.push_toast("Items are already in this folder", ToastKind::Info);
-        return;
-    }
-    let verify = app.prefs.verify_copies;
-    app.request_transfer(kind, sources, dest, verify, false);
+    // The drop only selects a destination. The menu determines the operation.
+    let position = ctx.pointer_interact_pos().unwrap_or_else(|| ctx.screen_rect().center());
+    app.drop_menu = Some(DropMenu { sources, destination: dest.to_path_buf(), position });
 }
 
-fn paint_tab_drop_hud(ui: &Ui, text: &str, kind: TransferKind, pal: &ThemePalette) {
-    let Some(pointer) = ui.ctx().pointer_interact_pos() else { return };
-    ui.ctx().set_cursor_icon(match kind {
-        TransferKind::Copy => egui::CursorIcon::Copy,
-        TransferKind::Move => egui::CursorIcon::Move,
+/// Show the action chooser after a drop, before starting any file operation.
+pub(crate) fn show_drop_menu(ctx: &Context, app: &mut FilezApp) {
+    let Some(menu) = app.drop_menu.as_ref() else { return };
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+        app.drop_menu = None;
+        return;
+    }
+    let screen = ctx.screen_rect();
+    let position = egui::pos2(
+        menu.position.x.clamp(screen.left(), (screen.right() - 180.0).max(screen.left())),
+        menu.position.y.clamp(screen.top(), (screen.bottom() - 150.0).max(screen.top())),
+    );
+    let pal = app.palette;
+    let mut choice = None;
+    let menu_id = Id::new("filez-drop-menu");
+    ctx.memory_mut(|memory| memory.set_modal_layer(egui::LayerId::new(egui::Order::Foreground, menu_id)));
+    let area = egui::Area::new(menu_id)
+        .order(egui::Order::Foreground)
+        .fixed_pos(position)
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(col(pal.chrome))
+                .stroke(Stroke::new(1.0, col(pal.border)))
+                .corner_radius(CornerRadius::same(7))
+                .inner_margin(Margin::same(6))
+                .show(ui, |ui| {
+                    ui.set_min_width(150.0);
+                    for (index, (label, icon, theme_name)) in [
+                        ("Copy Here", UiIcon::Copy, "edit-copy"),
+                        ("Move Here", UiIcon::Move, "go-jump"),
+                        ("Link Here", UiIcon::CopyPath, "insert-link"),
+                        ("Cancel", UiIcon::Close, "dialog-cancel"),
+                    ].into_iter().enumerate() {
+                        if index == 3 { ui.separator(); }
+                        let (rect, response) = ui.allocate_exact_size(egui::vec2(150.0, 26.0), Sense::click());
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+                        let highlighted = response.hovered() || response.is_pointer_button_down_on();
+                        let painter = ui.painter();
+                        if highlighted {
+                            painter.rect_filled(rect, CornerRadius::same(5), col(pal.selection));
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        let fg = if highlighted { col(pal.selected_text) } else { col(pal.text) };
+                        let icon_rect = Rect::from_center_size(
+                            egui::pos2(rect.left() + 14.0, rect.center().y),
+                            egui::vec2(16.0, 16.0),
+                        );
+                        if let Some(texture) = app.system_icons.symbolic_texture(ui.ctx(), vec![theme_name.into()]) {
+                            painter.image(texture, icon_rect, Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), fg);
+                        } else {
+                            icons::ui_icon(painter, icon_rect, icon, fg);
+                        }
+                        painter.text(
+                            egui::pos2(rect.left() + 29.0, rect.center().y),
+                            Align2::LEFT_CENTER, label, FontId::proportional(13.0), fg,
+                        );
+                        if response.clicked() { choice = Some(index); }
+                    }
+                });
+        });
+    let outside = ctx.input(|i| {
+        i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p))
     });
+    if outside { choice = Some(3); }
+    let Some(choice) = choice else { return };
+    let Some(menu) = app.drop_menu.take() else { return };
+    match choice {
+        0 | 1 => {
+            let kind = if choice == 0 { TransferKind::Copy } else { TransferKind::Move };
+            if kind == TransferKind::Move && menu.sources.iter().all(|p| p.parent() == Some(menu.destination.as_path())) {
+                app.push_toast("Items are already in this folder", ToastKind::Info);
+            } else {
+                app.request_transfer(kind, menu.sources, &menu.destination, app.prefs.verify_copies, false);
+            }
+        }
+        2 => {
+            let mut created = Vec::new();
+            let mut errors = Vec::new();
+            for source in &menu.sources {
+                match filez_core::fs_ops::create_drop_link(source, &menu.destination) {
+                    Ok(path) => created.push(path),
+                    Err(err) => errors.push(format!("{}: {err}", source.display())),
+                }
+            }
+            if !created.is_empty() {
+                let count = created.len();
+                app.log.record(filez_core::history::UndoAction::Create { paths: created }, format!("Created {count} link(s)"));
+                app.push_toast(format!("Created {count} link(s)"), ToastKind::Success);
+            }
+            if !errors.is_empty() {
+                app.push_toast(format!("Could not create {} link(s): {}", errors.len(), errors[0]), ToastKind::Error);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn paint_tab_drop_hud(ui: &Ui, text: &str, pal: &ThemePalette) {
+    let Some(pointer) = ui.ctx().pointer_interact_pos() else { return };
+    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     let painter = ui
         .ctx()
         .layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("filez-tab-drop-hud")));
@@ -117,7 +200,7 @@ fn tab_strip(ui: &mut Ui, app: &mut FilezApp, pane_idx: usize, pal: &ThemePalett
     let multi = tabs.len() > 1;
     let mut closed: Option<usize> = None;
     let mut activate: Option<usize> = None;
-    let mut dropped: Option<(usize, PathBuf, Vec<PathBuf>, TransferKind)> = None;
+    let mut dropped: Option<(usize, PathBuf, Vec<PathBuf>)> = None;
     ScrollArea::horizontal()
         .id_salt(("filez-tabstrip", pane_idx))
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
@@ -129,9 +212,8 @@ fn tab_strip(ui: &mut Ui, app: &mut FilezApp, pane_idx: usize, pal: &ThemePalett
                     let text_w = (title.chars().count() as f32 * 6.9).min(190.0);
                     let w = text_w + if multi { 44.0 } else { 26.0 };
                     let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 27.0), Sense::click());
-                    let resp = resp.on_hover_text(format!("{title}\nDrop files here to copy · hold Shift to move"));
+                    let resp = resp.on_hover_text(format!("{title}\nDrop here to choose Copy, Move or Link"));
                     let drop_hover = resp.dnd_hover_payload::<InternalDragPayload>().is_some();
-                    let drop_kind = drag_transfer_kind(ui.input(|i| i.modifiers));
                     let p = ui.painter();
                     let fill = if drop_hover {
                         alpha(col(pal.accent), 46)
@@ -178,13 +260,10 @@ fn tab_strip(ui: &mut Ui, app: &mut FilezApp, pane_idx: usize, pal: &ThemePalett
                     }
                     let release_payload = resp.dnd_release_payload::<InternalDragPayload>();
                     if let Some(payload) = release_payload {
-                        dropped = Some((i, cwd.clone(), payload.sources.clone(), drop_kind));
+                        dropped = Some((i, cwd.clone(), payload.sources.clone()));
                     } else if drop_hover {
-                        let text = match drop_kind {
-                            TransferKind::Copy => format!("Copy to \"{title}\" · hold Shift to move"),
-                            TransferKind::Move => format!("Move to \"{title}\""),
-                        };
-                        paint_tab_drop_hud(ui, &text, drop_kind, pal);
+                        let text = format!("Drop into \"{title}\"");
+                        paint_tab_drop_hud(ui, &text, pal);
                     }
                 }
                 if icons::icon_button(ui, UiIcon::Plus, false, pal, "New tab (Ctrl+T)", &mut app.system_icons).clicked() {
@@ -193,8 +272,8 @@ fn tab_strip(ui: &mut Ui, app: &mut FilezApp, pane_idx: usize, pal: &ThemePalett
                 }
             });
         });
-    if let Some((idx, dest, sources, kind)) = dropped {
-        apply_internal_drop(app, pane_idx, Some(idx), &dest, sources, kind);
+    if let Some((idx, dest, sources)) = dropped {
+        apply_internal_drop(app, pane_idx, Some(idx), &dest, sources, ui.ctx());
         return;
     }
     if let Some(i) = closed {
@@ -728,17 +807,13 @@ fn sidebar_folder_drop(ui: &Ui, app: &mut FilezApp, response: &egui::Response, d
     if !dest.is_dir() {
         return;
     }
-    let kind = drag_transfer_kind(ui.input(|i| i.modifiers));
     if response.dnd_hover_payload::<InternalDragPayload>().is_some() {
         highlight_drop_target(ui, response, &app.palette);
-        ui.ctx().set_cursor_icon(match kind {
-            TransferKind::Copy => egui::CursorIcon::Copy,
-            TransferKind::Move => egui::CursorIcon::Move,
-        });
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     if let Some(payload) = response.dnd_release_payload::<InternalDragPayload>() {
         let pane = app.active_pane;
-        apply_internal_drop(app, pane, None, dest, payload.sources.clone(), kind);
+        apply_internal_drop(app, pane, None, dest, payload.sources.clone(), ui.ctx());
     }
 }
 
@@ -1583,9 +1658,8 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                                 });
                                 if let Some(payload) = payload {
                                     let dest = app.tab_at(0, app.panes[0].active).cwd.clone();
-                                    let kind = drag_transfer_kind(ui.input(|i| i.modifiers));
                                     // egui shares the payload via Arc, so the sources must be cloned.
-                                    apply_internal_drop(app, 0, None, &dest, payload.sources.clone(), kind);
+                                    apply_internal_drop(app, 0, None, &dest, payload.sources.clone(), ctx);
                                 }
                             });
                     });
@@ -1608,9 +1682,8 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                                 });
                                 if let Some(payload) = payload {
                                     let dest = app.tab_at(1, app.panes[1].active).cwd.clone();
-                                    let kind = drag_transfer_kind(ui.input(|i| i.modifiers));
                                     // egui shares the payload via Arc, so the sources must be cloned.
-                                    apply_internal_drop(app, 1, None, &dest, payload.sources.clone(), kind);
+                                    apply_internal_drop(app, 1, None, &dest, payload.sources.clone(), ctx);
                                 }
                             });
                     });
@@ -1622,8 +1695,7 @@ pub fn central(ctx: &Context, app: &mut FilezApp) {
                     views::show_pane(ui, app, pane);
                 });
                 if let Some(payload) = payload {
-                    let kind = drag_transfer_kind(ui.input(|i| i.modifiers));
-                    apply_internal_drop(app, pane, None, &dest, payload.sources.clone(), kind);
+                    apply_internal_drop(app, pane, None, &dest, payload.sources.clone(), ctx);
                 }
             }
         });
@@ -1644,10 +1716,8 @@ pub fn _keep_mix_import(c: Color32) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{drag_transfer_kind, recent_folder_label, visible_crumbs};
+    use super::{recent_folder_label, visible_crumbs};
     use std::path::Path;
-    use eframe::egui::Modifiers;
-    use filez_core::ops::TransferKind;
 
     #[test]
     fn recent_labels_show_only_the_final_folder() {
@@ -1663,39 +1733,4 @@ mod tests {
         assert_eq!(visible_crumbs(&[20.0, 60.0, 50.0], 80.0), vec![None, Some(2)]);
     }
 
-    #[test]
-    fn drag_modifiers_default_to_copy() {
-        assert_eq!(drag_transfer_kind(Modifiers::default()), TransferKind::Copy);
-        assert_eq!(
-            drag_transfer_kind(Modifiers {
-                alt: true,
-                ..Modifiers::default()
-            }),
-            TransferKind::Copy
-        );
-    }
-
-    #[test]
-    fn shift_drag_moves_unless_copy_modifier_is_held() {
-        let shift = Modifiers {
-            shift: true,
-            ..Modifiers::default()
-        };
-        assert_eq!(drag_transfer_kind(shift), TransferKind::Move);
-        assert_eq!(
-            drag_transfer_kind(Modifiers {
-                ctrl: true,
-                command: true,
-                ..shift
-            }),
-            TransferKind::Copy
-        );
-        assert_eq!(
-            drag_transfer_kind(Modifiers {
-                command: true,
-                ..shift
-            }),
-            TransferKind::Copy
-        );
-    }
 }

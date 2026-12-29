@@ -160,6 +160,7 @@ pub struct FilezApp {
     pub new_item: Option<NewItemDialog>,
     pub compress: Option<CompressDialog>,
     pub conflict: Option<ConflictDialog>,
+    pub drop_menu: Option<DropMenu>,
     pub save_search: Option<SaveSearchDialog>,
     pub toasts: Vec<Toast>,
 
@@ -355,6 +356,7 @@ impl FilezApp {
             new_item: None,
             compress: None,
             conflict: None,
+            drop_menu: None,
             save_search: None,
             toasts: Vec::new(),
             bg_tx,
@@ -2564,6 +2566,7 @@ impl FilezApp {
     }
 
     fn handle_keys(&mut self, ctx: &Context) {
+        if self.drop_menu.is_some() { return; }
         if self.dialogs_open() {
             return;
         }
@@ -2954,11 +2957,13 @@ impl eframe::App for FilezApp {
         if !dropped.is_empty() {
             let pane = self.active_pane;
             let dest = self.tab_at(pane, self.panes[pane].active).cwd.clone();
-            self.enqueue_transfer(TransferKind::Copy, dropped, dest, false, ConflictChoice::KeepBoth);
+            let position = ctx.pointer_interact_pos().unwrap_or_else(|| ctx.screen_rect().center());
+            self.drop_menu = Some(DropMenu { sources: dropped, destination: dest, position });
         }
 
         overlays::show(ctx, self);
         views::show_drag_preview(ctx, self);
+        panels::show_drop_menu(ctx, self);
         self.drain_actions(ctx);
 
         // Keep polling animations alive.

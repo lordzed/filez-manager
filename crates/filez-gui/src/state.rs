@@ -720,6 +720,12 @@ pub struct SaveSearchDialog {
     pub focus: bool,
 }
 
+pub struct DropMenu {
+    pub sources: Vec<PathBuf>,
+    pub destination: PathBuf,
+    pub position: egui::Pos2,
+}
+
 #[derive(Clone, Debug)]
 pub struct InternalDragPayload {
     pub sources: Vec<PathBuf>,

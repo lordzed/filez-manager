@@ -212,9 +212,14 @@ pub enum UiIcon {
     Terminal,
     Open,
     Folder,
+    File,
+    Paste,
+    Eye,
+    Ruler,
     Sort,
     More,
     Copy,
+    Move,
     Cut,
     Duplicate,
     CopyPath,
@@ -398,6 +403,11 @@ pub fn ui_icon(painter: &Painter, rect: Rect, icon: UiIcon, color: Color32) {
                 line((13.75, 11.25), (13.75, 16.75));
             }
         }
+        UiIcon::Move => {
+            line((4.5, 12.0), (19.5, 12.0));
+            poly(&[(14.0, 6.5), (19.5, 12.0), (14.0, 17.5)], false, st);
+            line((4.5, 7.0), (4.5, 17.0));
+        }
         UiIcon::Cut => {
             painter.circle_stroke(p(7.0, 17.0), 2.7 * u, st);
             painter.circle_stroke(p(17.0, 17.0), 2.7 * u, st);
@@ -457,6 +467,27 @@ pub fn ui_icon(painter: &Painter, rect: Rect, icon: UiIcon, color: Color32) {
             line((11.5, 12.5), (19.5, 4.5));
             line((13.5, 4.5), (19.5, 4.5));
             line((19.5, 4.5), (19.5, 10.5));
+        }
+        UiIcon::File => {
+            poly(&[(6.0, 3.5), (14.0, 3.5), (19.0, 8.5), (19.0, 20.5), (6.0, 20.5)], true, st);
+            poly(&[(14.0, 3.5), (14.0, 8.5), (19.0, 8.5)], false, st);
+        }
+        UiIcon::Paste => {
+            poly(&[(8.0, 5.5), (5.0, 5.5), (5.0, 20.0), (19.0, 20.0), (19.0, 5.5), (16.0, 5.5)], false, st);
+            painter.rect_stroke(Rect::from_min_max(p(8.0, 3.5), p(16.0, 8.0)), egui::CornerRadius::same(2), st, StrokeKind::Middle);
+            line((8.5, 12.0), (15.5, 12.0));
+            line((8.5, 16.0), (15.5, 16.0));
+        }
+        UiIcon::Eye => {
+            poly(&[(3.0, 12.0), (7.0, 7.5), (12.0, 6.0), (17.0, 7.5), (21.0, 12.0),
+                (17.0, 16.5), (12.0, 18.0), (7.0, 16.5), (3.0, 12.0)], false, st);
+            painter.circle_stroke(p(12.0, 12.0), 3.0 * u, st);
+        }
+        UiIcon::Ruler => {
+            poly(&[(4.0, 15.0), (15.0, 4.0), (20.0, 9.0), (9.0, 20.0)], true, st);
+            for (x, y) in [(8.0, 12.0), (11.0, 9.0), (14.0, 6.0)] {
+                line((x, y), (x + 2.0, y + 2.0));
+            }
         }
         UiIcon::Folder => folder_icon(painter, rect, color),
         UiIcon::Sort => {

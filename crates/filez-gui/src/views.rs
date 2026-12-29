@@ -124,8 +124,7 @@ fn entry_drag_and_drop(
                 Stroke::new(1.5_f32, col(app.palette.accent)), StrokeKind::Inside);
         }
         if let Some(payload) = response.dnd_release_payload::<InternalDragPayload>() {
-            let kind = crate::panels::drag_transfer_kind(ui.input(|i| i.modifiers));
-            crate::panels::apply_internal_drop(app, pane, None, &entry.path, payload.sources.clone(), kind);
+            crate::panels::apply_internal_drop(app, pane, None, &entry.path, payload.sources.clone(), ui.ctx());
         }
     }
 }
@@ -284,6 +283,13 @@ fn menu_icon_item(ui: &mut Ui, app: &mut FilezApp, label: &str, icon: UiIcon, ac
         UiIcon::Archive => "package-x-generic",
         UiIcon::Trash => "user-trash",
         UiIcon::Delete => "edit-delete",
+        UiIcon::Folder => "folder-new",
+        UiIcon::File => "document-new",
+        UiIcon::Paste => "edit-paste",
+        UiIcon::Check => "edit-select-all",
+        UiIcon::Refresh => "view-refresh",
+        UiIcon::Eye => "view-visible",
+        UiIcon::Ruler => "document-properties",
         _ => "",
     };
     let texture = if theme_name.is_empty() {
@@ -298,12 +304,16 @@ fn menu_icon_item(ui: &mut Ui, app: &mut FilezApp, label: &str, icon: UiIcon, ac
             label,
         ))
     } else {
-        let response = ui.button(format!("     {label}"));
-        let rect = Rect::from_center_size(
-            pos2(response.rect.left() + 10.0, response.rect.center().y),
-            vec2(16.0, 16.0),
-        );
-        icons::ui_icon(ui.painter(), rect, icon, fg);
+        let text = ui.painter().layout_no_wrap(label.to_owned(), egui::TextStyle::Button.resolve(ui.style()), fg);
+        let width = (text.size().x + 36.0).max(ui.available_width());
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+        if response.hovered() {
+            ui.painter().rect_filled(rect, CornerRadius::same(4), col(app.palette.hover));
+        }
+        let icon_rect = Rect::from_center_size(pos2(rect.left() + 10.0, rect.center().y), vec2(16.0, 16.0));
+        icons::ui_icon(ui.painter(), icon_rect, icon, fg);
+        ui.painter().galley(pos2(rect.left() + 24.0, rect.center().y - text.size().y * 0.5), text, fg);
         response
     };
     if response.clicked() {
@@ -421,20 +431,20 @@ fn entry_menu(ui: &mut Ui, app: &mut FilezApp, pane: usize, entry: &FileEntry, s
 
 fn background_menu(ui: &mut Ui, app: &mut FilezApp, pane: usize) {
     ui.set_min_width(210.0);
-    let _ = menu_item(ui, app, "New Folder", Action::NewFolder.in_pane(pane));
-    let _ = menu_item(ui, app, "New File", Action::NewFile.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "New Folder", UiIcon::Folder, Action::NewFolder.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "New File", UiIcon::File, Action::NewFile.in_pane(pane));
     if app.clipboard.is_some() {
         ui.separator();
-        let _ = menu_item(ui, app, "Paste", Action::Paste.in_pane(pane));
+        let _ = menu_icon_item(ui, app, "Paste", UiIcon::Paste, Action::Paste.in_pane(pane));
     }
     ui.separator();
-    let _ = menu_item(ui, app, "Select All", Action::SelectAll.in_pane(pane));
-    let _ = menu_item(ui, app, "Refresh", Action::Refresh.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "Select All", UiIcon::Check, Action::SelectAll.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "Refresh", UiIcon::Refresh, Action::Refresh.in_pane(pane));
     ui.separator();
     let hidden_label = if app.prefs.hidden_files { "Hide Hidden Files" } else { "Show Hidden Files" };
-    let _ = menu_item(ui, app, hidden_label, Action::ToggleHidden.in_pane(pane));
+    let _ = menu_icon_item(ui, app, hidden_label, UiIcon::Eye, Action::ToggleHidden.in_pane(pane));
     let sizes_label = if app.prefs.folder_sizes { "Stop Measuring Folder Sizes" } else { "Measure Folder Sizes" };
-    let _ = menu_item(ui, app, sizes_label, Action::ToggleFolderSizes.in_pane(pane));
+    let _ = menu_icon_item(ui, app, sizes_label, UiIcon::Ruler, Action::ToggleFolderSizes.in_pane(pane));
 }
 
 // ---------------------------------------------------------------------------
