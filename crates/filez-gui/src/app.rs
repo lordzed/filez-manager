@@ -109,6 +109,7 @@ pub struct FilezApp {
     pub clipboard: Option<Clip>,
     pub thumbs: ThumbCache,
     pub system_icons: SystemIcons,
+    default_app_cache: HashMap<PathBuf, (Instant, Option<filez_core::desktop_apps::DesktopApp>)>,
 
     pub places: Vec<fs_ops::Place>,
     pub volumes: Vec<fs_ops::Volume>,
@@ -319,6 +320,7 @@ impl FilezApp {
             clipboard: None,
             thumbs: ThumbCache::new(),
             system_icons: SystemIcons::new(),
+            default_app_cache: HashMap::new(),
             places: fs_ops::places(),
             volumes: fs_ops::volumes(),
             network_locations: fs_ops::network_locations(),
@@ -957,6 +959,20 @@ impl FilezApp {
         }
     }
 
+    pub fn default_app_for(&mut self, path: &Path) -> Option<filez_core::desktop_apps::DesktopApp> {
+        if let Some((at, app)) = self.default_app_cache.get(path) {
+            if at.elapsed() < Duration::from_secs(10) {
+                return app.clone();
+            }
+        }
+        let app = filez_core::desktop_apps::default_for(path);
+        if self.default_app_cache.len() >= 128 {
+            self.default_app_cache.clear();
+        }
+        self.default_app_cache.insert(path.to_owned(), (Instant::now(), app.clone()));
+        app
+    }
+
     pub fn open_path(&mut self, path: &Path, new_tab: bool) {
         if path.is_dir() {
             if new_tab {
@@ -1567,6 +1583,16 @@ impl FilezApp {
                 }
             }
             Action::OpenPath(path) => self.open_path(&path, false),
+            Action::OpenWith(path) => self.overlay = Some(Overlay::OpenWith(OpenWithState::new(path))),
+            Action::OpenWithDefault(path) => {
+                if let Some(app) = self.default_app_for(&path) {
+                    if let Err(err) = filez_core::desktop_apps::open_with(&app, &path) {
+                        self.push_toast(err.to_string(), ToastKind::Error);
+                    }
+                } else {
+                    self.push_toast("No default application is registered", ToastKind::Error);
+                }
+            }
             Action::OpenPathNewTab(path) => self.open_path(&path, true),
             Action::OpenTerminal => {
                 let cwd = self.tab_at(pane, self.panes[pane].active).cwd.clone();

@@ -223,12 +223,31 @@ fn menu_item(ui: &mut Ui, app: &mut FilezApp, label: &str, action: Action) -> bo
     }
 }
 
+pub(crate) fn default_open_item(ui: &mut Ui, app: &mut FilezApp, path: &std::path::Path) {
+    let Some(default) = app.default_app_for(path) else { return };
+    let label = format!("Open with {}", default.name);
+    let texture = app.system_icons.app_texture(ui.ctx(), default.icon.as_deref());
+    let button = if let Some(texture) = texture {
+        egui::Button::image_and_text(egui::Image::new((texture, vec2(16.0, 16.0))), label)
+    } else {
+        egui::Button::new(label)
+    };
+    if ui.add(button).clicked() {
+        app.act(Action::OpenWithDefault(path.to_owned()));
+        ui.close_menu();
+    }
+}
+
 fn entry_menu(ui: &mut Ui, app: &mut FilezApp, pane: usize, entry: &FileEntry, sel_count: usize, search_mode: bool) {
     ui.set_min_width(224.0);
     let archive_kind = !entry.is_dir && archive::detect_format(&entry.path).is_some();
     if search_mode {
         let _ = menu_item(ui, app, "Reveal in Folder", Action::RevealPath(entry.path.clone()).in_pane(pane));
         ui.separator();
+    }
+    if !entry.is_dir {
+        default_open_item(ui, app, &entry.path);
+        let _ = menu_item(ui, app, "Open With…", Action::OpenWith(entry.path.clone()).in_pane(pane));
     }
     if sel_count <= 1 {
         let _ = menu_item(ui, app, "Open", Action::OpenCursor.in_pane(pane));
@@ -956,6 +975,10 @@ fn dir_label(dir: &Path) -> String {
 fn ancestor_menu(ui: &mut Ui, app: &mut FilezApp, ctx: &egui::Context, entry: &FileEntry, pane: usize) {
     ui.set_min_width(190.0);
     let _ = menu_item(ui, app, "Open", Action::OpenPath(entry.path.clone()).in_pane(pane));
+    if !entry.is_dir {
+        default_open_item(ui, app, &entry.path);
+        let _ = menu_item(ui, app, "Open With…", Action::OpenWith(entry.path.clone()).in_pane(pane));
+    }
     let _ = menu_item(ui, app, "Quick Look", Action::QuickLookPath(entry.path.clone()));
     let _ = menu_item(ui, app, "Open in New Tab", Action::OpenPathNewTab(entry.path.clone()).in_pane(pane));
     ui.separator();

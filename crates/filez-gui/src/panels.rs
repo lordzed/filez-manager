@@ -1374,6 +1374,13 @@ fn inspector_body(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
                     app.pending_actions.push_back(Action::OpenPath(child.path.clone()));
                     ui.close_menu();
                 }
+                if !child.is_dir {
+                    crate::views::default_open_item(ui, app, &child.path);
+                }
+                if !child.is_dir && ui.button("Open With…").clicked() {
+                    app.pending_actions.push_back(Action::OpenWith(child.path.clone()));
+                    ui.close_menu();
+                }
                 if ui.button("Reveal in Folder").clicked() {
                     app.pending_actions.push_back(Action::RevealPath(child.path.clone()));
                     ui.close_menu();

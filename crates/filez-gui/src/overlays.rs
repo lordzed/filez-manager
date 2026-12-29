@@ -52,6 +52,7 @@ pub fn show(ctx: &Context, app: &mut FilezApp) {
     // Overlays first, dialogs on top of them, toasts above everything.
     if let Some(mut ov) = app.overlay.take() {
         let keep = match &mut ov {
+            Overlay::OpenWith(st) => show_open_with(ctx, st, &mut app.system_icons, &pal),
             Overlay::Palette(st) => show_palette(ctx, app, st, &pal),
             Overlay::Settings(tab) => show_settings(ctx, app, tab, &pal),
             Overlay::Shortcuts => show_shortcuts(ctx, app, &pal),
@@ -2906,3 +2907,63 @@ fn show_quick_look(ctx: &Context, app: &mut FilezApp, st: &mut QuickLookState, p
 
 
 
+
+fn show_open_with(ctx: &Context, state: &mut OpenWithState, icons: &mut crate::system_icons::SystemIcons, pal: &ThemePalette) -> bool {
+    let mut close = false;
+    let (closed, enter) = modal_shell(ctx, "filez-open-with", pal, 480.0, |ui| {
+        ui.label(RichText::new("Open With").size(17.0).strong().color(col(pal.text)));
+        let name = state.path.file_name().unwrap_or_default().to_string_lossy();
+        small_label(ui, &name, pal);
+        ui.add_space(8.0);
+        if ui.add(TextEdit::singleline(&mut state.search).hint_text("Search applications…")).changed() {
+            state.selected = None;
+        }
+        ui.add_space(6.0);
+        let search = state.search.to_lowercase();
+        let list_width = ui.available_width();
+        ScrollArea::vertical()
+            .id_salt("open-with-apps")
+            .max_width(list_width)
+            .max_height(280.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            let mut count = 0;
+            for (index, app) in state.apps.iter().enumerate() {
+                if !app.name.to_lowercase().contains(&search) {
+                    continue;
+                }
+                count += 1;
+                let selected = state.selected == Some(index);
+                let texture = icons.app_texture(ui.ctx(), app.icon.as_deref());
+                let button = if let Some(texture) = texture {
+                    egui::Button::image_and_text(egui::Image::new((texture, vec2(20.0, 20.0))), &app.name)
+                } else {
+                    egui::Button::new(&app.name)
+                }.selected(selected).min_size(vec2(ui.available_width(), 28.0));
+                if ui.add(button).clicked() {
+                    state.selected = Some(index);
+                }
+            }
+            if count == 0 {
+                small_label(ui, "No matching applications.", pal);
+            }
+        });
+        error_line(ui, &state.error, pal);
+        ui.horizontal(|ui| {
+            if ui.button("Cancel").clicked() {
+                close = true;
+            }
+            if ui.add_enabled(state.selected.is_some(), egui::Button::new("Open")).clicked() {
+                if let Some(app) = state.selected.and_then(|i| state.apps.get(i)) {
+                    match filez_core::desktop_apps::open_with(app, &state.path) {
+                        Ok(()) => close = true,
+                        Err(err) => state.error = Some(err.to_string()),
+                    }
+                }
+            }
+        });
+    });
+    let _ = enter;
+    !(close || closed)
+}

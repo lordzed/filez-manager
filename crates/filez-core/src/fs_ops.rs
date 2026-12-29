@@ -375,6 +375,9 @@ pub fn free_space(path: &Path) -> Option<u64> {
 
 /// Open a file or folder with the desktop's default handler.
 pub fn open_path(path: &Path) -> io::Result<()> {
+    if !path.is_dir() && crate::appimage::is_appimage(path) {
+        return crate::appimage::open_in_appmanager(path);
+    }
     open::that_detached(path).map_err(|e| io::Error::other(e.to_string()))
 }
 

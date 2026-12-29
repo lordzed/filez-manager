@@ -34,6 +34,8 @@ pub enum Action {
     Refresh,
     RevealPath(PathBuf),
     OpenPath(PathBuf),
+    OpenWith(PathBuf),
+    OpenWithDefault(PathBuf),
     OpenPathNewTab(PathBuf),
     OpenTerminal,
     OpenTerminalIn(PathBuf),
@@ -599,7 +601,27 @@ impl SettingsTab {
     }
 }
 
+pub struct OpenWithState {
+    pub path: PathBuf,
+    pub apps: Vec<filez_core::desktop_apps::DesktopApp>,
+    pub search: String,
+    pub selected: Option<usize>,
+    pub error: Option<String>,
+}
+
+impl OpenWithState {
+    pub fn new(path: PathBuf) -> Self {
+        let mime = filez_core::desktop_apps::file_mime(&path);
+        let mut apps = filez_core::desktop_apps::installed();
+        if let Some(mime) = mime {
+            apps.sort_by_key(|app| !app.mime_types.contains(&mime));
+        }
+        Self { path, apps, search: String::new(), selected: None, error: None }
+    }
+}
+
 pub enum Overlay {
+    OpenWith(OpenWithState),
     Palette(PaletteState),
     Settings(SettingsTab),
     Shortcuts,

@@ -286,6 +286,10 @@ impl SystemIcons {
     }
 
     fn find(&self, name: &str) -> Option<PathBuf> {
+        let path = Path::new(name);
+        if path.is_absolute() && path.is_file() {
+            return Some(path.to_owned());
+        }
         if !valid_name(name) {
             return None;
         }
@@ -318,6 +322,16 @@ impl SystemIcons {
 
     pub fn named_texture(&mut self, ctx: &Context, names: Vec<String>) -> Option<TextureId> {
         self.load_texture(ctx, names, false)
+    }
+
+    pub fn app_texture(&mut self, ctx: &Context, icon: Option<&str>) -> Option<TextureId> {
+        let mut names = Vec::new();
+        if let Some(icon) = icon {
+            names.push(icon.to_owned());
+        }
+        names.push("application-x-executable".into());
+        names.push("system-run".into());
+        self.named_texture(ctx, names)
     }
 
     pub fn symbolic_texture(&mut self, ctx: &Context, names: Vec<String>) -> Option<TextureId> {
