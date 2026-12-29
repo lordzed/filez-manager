@@ -3018,21 +3018,63 @@ fn default_apps_settings(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
                     RichText::new(format!("{}  .{}", format.name, format.extension)).color(col(pal.text))
                 ));
                 let current = row.current.as_ref().map_or("No default", |a| a.name.as_str());
+                let current_icon = row.current.as_ref().and_then(|a|
+                    app.system_icons.app_texture(ui.ctx(), a.icon.as_deref())
+                );
                 ui.add_enabled_ui(!app.default_apps.busy(), |ui| {
-                    egui::ComboBox::from_id_salt("default-app")
+                    let response = egui::ComboBox::from_id_salt("default-app")
                         .width(220.0)
-                        .selected_text(current)
+                        .selected_text("")
                         .show_ui(ui, |ui| {
                             if row.apps.is_empty() {
                                 ui.label("No compatible apps found");
                             }
                             for candidate in &row.apps {
                                 let selected = row.current.as_ref().is_some_and(|a| a.entry == candidate.entry);
-                                if ui.selectable_label(selected, &candidate.name).clicked() && !selected {
+                                let texture = app.system_icons.app_texture(ui.ctx(), candidate.icon.as_deref());
+                                let button = if let Some(texture) = texture {
+                                    egui::Button::image_and_text(
+                                        egui::Image::new((texture, vec2(16.0, 16.0))),
+                                        &candidate.name,
+                                    )
+                                } else {
+                                    egui::Button::new(&candidate.name)
+                                }.selected(selected);
+                                if ui.add(button).clicked() && !selected {
                                     change = Some((format.mime.to_owned(), candidate.clone()));
                                 }
                             }
                         });
+                    response.response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, ui.is_enabled(), current)
+                    });
+                    let rect = response.response.rect;
+                    if ui.is_rect_visible(rect) {
+                        let left = rect.left() + ui.spacing().button_padding.x;
+                        if let Some(texture) = current_icon {
+                            let center = egui::pos2(left + 8.0, rect.center().y);
+                            ui.painter().image(
+                                texture,
+                                egui::Rect::from_center_size(center, vec2(16.0, 16.0)),
+                                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                                Color32::WHITE,
+                            );
+                        }
+                        let text_left = left + if current_icon.is_some() { 22.0 } else { 0.0 };
+                        let text_right = rect.right() - ui.spacing().button_padding.x
+                            - ui.spacing().icon_width - ui.spacing().icon_spacing;
+                        let clip = egui::Rect::from_min_max(
+                            egui::pos2(text_left, rect.top()),
+                            egui::pos2(text_right.max(text_left), rect.bottom()),
+                        );
+                        ui.painter().with_clip_rect(ui.clip_rect().intersect(clip)).text(
+                            egui::pos2(text_left, rect.center().y),
+                            Align2::LEFT_CENTER,
+                            current,
+                            egui::TextStyle::Button.resolve(ui.style()),
+                            ui.style().interact(&response.response).text_color(),
+                        );
+                    }
                 });
             });
         });
