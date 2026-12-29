@@ -716,6 +716,52 @@ fn side_item(ui: &mut Ui, pal: &ThemePalette, icon: UiIcon, label: &str, active:
     resp
 }
 
+fn highlight_drop_target(ui: &Ui, response: &egui::Response, pal: &ThemePalette) {
+    let rect = response.rect.shrink(1.0);
+    ui.painter().rect_filled(rect, CornerRadius::same(5), alpha(col(pal.accent), 42));
+    ui.painter().rect_stroke(
+        rect, CornerRadius::same(5), Stroke::new(1.5, col(pal.accent)), egui::StrokeKind::Inside,
+    );
+}
+
+fn sidebar_folder_drop(ui: &Ui, app: &mut FilezApp, response: &egui::Response, dest: &Path) {
+    if !dest.is_dir() {
+        return;
+    }
+    let kind = drag_transfer_kind(ui.input(|i| i.modifiers));
+    if response.dnd_hover_payload::<InternalDragPayload>().is_some() {
+        highlight_drop_target(ui, response, &app.palette);
+        ui.ctx().set_cursor_icon(match kind {
+            TransferKind::Copy => egui::CursorIcon::Copy,
+            TransferKind::Move => egui::CursorIcon::Move,
+        });
+    }
+    if let Some(payload) = response.dnd_release_payload::<InternalDragPayload>() {
+        let pane = app.active_pane;
+        apply_internal_drop(app, pane, None, dest, payload.sources.clone(), kind);
+    }
+}
+
+fn sidebar_tag_drop(ui: &Ui, app: &mut FilezApp, response: &egui::Response, tag: &str) {
+    if response.dnd_hover_payload::<InternalDragPayload>().is_some() {
+        highlight_drop_target(ui, response, &app.palette);
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
+    }
+    if let Some(payload) = response.dnd_release_payload::<InternalDragPayload>() {
+        for path in &payload.sources {
+            app.prefs.set_color_tag(path, tag);
+        }
+        app.save_prefs();
+        app.refresh_tag_filters();
+        app.push_toast(format!("Applied {tag} tag to {} item(s)", payload.sources.len()), ToastKind::Success);
+    }
+}
+
+fn workspace_drop_folder(workspace: &filez_core::prefs::Workspace) -> Option<&Path> {
+    let folders: Vec<&Path> = workspace.tabs.iter().map(PathBuf::as_path).filter(|p| p.is_dir()).collect();
+    folders.get(workspace.active.min(folders.len().saturating_sub(1))).copied()
+}
+
 fn sidebar_heading(ui: &mut Ui, title: &str, pal: &ThemePalette) {
     ui.add_space(5.0);
     ui.label(RichText::new(title).size(11.5).strong().color(col(pal.text_tertiary)));
@@ -761,6 +807,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                         let label = fav.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| util::display_path(&fav));
                         let resp = side_item(ui, &pal, UiIcon::Star, &label, cwd == fav, None);
                         let resp = resp.on_hover_text(fav.to_string_lossy().to_string());
+                        sidebar_folder_drop(ui, app, &resp, &fav);
                         if resp.clicked() {
                             app.act(Action::GoTo(fav.clone()));
                         }
@@ -789,6 +836,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                         }
                         let resp = side_item(ui, &pal, place_icon(place.icon), &place.label, cwd == place.path, None)
                             .on_hover_text(place.path.to_string_lossy().to_string());
+                        sidebar_folder_drop(ui, app, &resp, &place.path);
                         if let Some(tag) = app.prefs.color_tag(&place.path) {
                             let dot = match tag {
                                 "red" => egui::Color32::from_rgb(220, 80, 70),
@@ -822,6 +870,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                         let label = custom.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| util::display_path(&custom));
                         let resp = side_item(ui, &pal, UiIcon::Folder, &label, cwd == custom, None)
                             .on_hover_text(custom.to_string_lossy().to_string());
+                        sidebar_folder_drop(ui, app, &resp, &custom);
                         if let Some(tag) = app.prefs.color_tag(&custom) {
                             let dot = match tag {
                                 "red" => egui::Color32::from_rgb(220, 80, 70),
@@ -872,6 +921,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                     painter.circle_filled(egui::pos2(rect.left() + 15.0, rect.center().y), 5.0, views::tag_dot(Some(tag)));
                     painter.text(egui::pos2(rect.left() + 28.0, rect.center().y), Align2::LEFT_CENTER,
                         label, FontId::proportional(12.8), col(pal.text));
+                    sidebar_tag_drop(ui, app, &resp, tag);
                     if resp.clicked() {
                         app.toggle_tag_filter(tag);
                     }
@@ -896,6 +946,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                             Some(status),
                         )
                         .on_hover_text(format!("{}\nSource: {}\nFilesystem: {}", location.mount_point.to_string_lossy(), location.source, location.fs_type));
+                        sidebar_folder_drop(ui, app, &resp, &location.mount_point);
                         if resp.clicked() && connected {
                             app.act(Action::GoTo(location.mount_point.clone()));
                         }
@@ -966,6 +1017,7 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                         let label = if vol.name.is_empty() { util::abbreviate_home(&vol.mount_point) } else { vol.name.clone() };
                         let resp = side_item(ui, &pal, UiIcon::Disk, &label, cwd == vol.mount_point, None)
                             .on_hover_text(format!("{}\n{} free of {}", vol.mount_point.to_string_lossy(), util::human_size(vol.available), util::human_size(vol.total)));
+                        sidebar_folder_drop(ui, app, &resp, &vol.mount_point);
                         if resp.clicked() {
                             app.act(Action::GoTo(vol.mount_point.clone()));
                         }
@@ -1007,6 +1059,12 @@ pub fn sidebar(ctx: &Context, app: &mut FilezApp) {
                     sidebar_heading(ui, "Workspaces", &pal);
                     for (i, ws) in workspaces.iter().enumerate() {
                         let resp = side_item(ui, &pal, UiIcon::Dual, &ws.name, false, Some(&format!("{} tab{}", ws.tabs.len(), if ws.tabs.len() == 1 { "" } else { "s" })));
+                        let resp = if let Some(dest) = workspace_drop_folder(ws) {
+                            sidebar_folder_drop(ui, app, &resp, dest);
+                            resp.on_hover_text(format!("Drop destination: {}", dest.display()))
+                        } else {
+                            resp
+                        };
                         if resp.clicked() {
                             app.act(Action::OpenWorkspace(i));
                         }

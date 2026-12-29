@@ -114,10 +114,12 @@ fn entry_drag_and_drop(
         let sources = app.panes[pane].tabs.get(tab_idx)
             .map(|tab| drag_source_paths(&tab.selection, &entry.path))
             .unwrap_or_else(|| vec![entry.path.clone()]);
-        response.dnd_set_drag_payload(InternalDragPayload { sources });
+        response.dnd_set_drag_payload(InternalDragPayload { sources, preview: entry.clone() });
     }
     if entry.is_dir {
         if response.dnd_hover_payload::<InternalDragPayload>().is_some() {
+            ui.painter().rect_filled(response.rect.shrink(1.0), CornerRadius::same(5),
+                alpha(col(app.palette.accent), 35));
             ui.painter().rect_stroke(response.rect.shrink(1.0), CornerRadius::same(5),
                 Stroke::new(1.5_f32, col(app.palette.accent)), StrokeKind::Inside);
         }
@@ -126,6 +128,54 @@ fn entry_drag_and_drop(
             crate::panels::apply_internal_drop(app, pane, None, &entry.path, payload.sources.clone(), kind);
         }
     }
+}
+
+/// Draw the dragged item above the file views without taking pointer input.
+pub(crate) fn show_drag_preview(ctx: &egui::Context, app: &mut FilezApp) {
+    let Some(payload) = egui::DragAndDrop::payload::<InternalDragPayload>(ctx) else { return };
+    let Some(pointer) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+    let screen = ctx.screen_rect();
+    let pal = app.palette;
+    let name = &payload.preview.name;
+    let label = if payload.sources.len() > 1 {
+        format!("{name}  (+{} more)", payload.sources.len() - 1)
+    } else {
+        name.clone()
+    };
+    let mut job = egui::text::LayoutJob::simple(
+        label,
+        FontId::proportional(14.0),
+        col(pal.text),
+        (screen.width() - 60.0).clamp(20.0, 280.0),
+    );
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = ctx.fonts(|fonts| fonts.layout_job(job));
+    let size = vec2(galley.size().x + 46.0, 34.0);
+    let mut min = pointer + vec2(16.0, 18.0);
+    if min.x + size.x > screen.right() {
+        min.x = pointer.x - size.x - 12.0;
+    }
+    if min.y + size.y > screen.bottom() {
+        min.y = pointer.y - size.y - 12.0;
+    }
+    min.x = min.x.max(screen.left());
+    min.y = min.y.max(screen.top());
+    let rect = Rect::from_min_size(min, size);
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Tooltip,
+        egui::Id::new("filez-drag-preview"),
+    ));
+    painter.rect_filled(rect.translate(vec2(1.0, 3.0)), CornerRadius::same(7), Color32::from_black_alpha(65));
+    painter.rect_filled(rect, CornerRadius::same(7), col(pal.chrome));
+    painter.rect_stroke(rect, CornerRadius::same(7), Stroke::new(1.0, col(pal.border)), StrokeKind::Inside);
+    let icon_rect = Rect::from_center_size(pos2(rect.left() + 17.0, rect.center().y), vec2(22.0, 22.0));
+    icons::entry_icon(&painter, icon_rect, &payload.preview, folder_color(&pal), None, &mut app.system_icons);
+    painter.galley(
+        pos2(rect.left() + 34.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        col(pal.text),
+    );
 }
 
 fn folder_color(pal: &ThemePalette) -> Color32 {

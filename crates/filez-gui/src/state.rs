@@ -723,6 +723,7 @@ pub struct SaveSearchDialog {
 #[derive(Clone, Debug)]
 pub struct InternalDragPayload {
     pub sources: Vec<PathBuf>,
+    pub preview: FileEntry,
 }
 
 pub enum BgResult {

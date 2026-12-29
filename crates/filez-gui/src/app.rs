@@ -37,6 +37,7 @@ use crate::theme_map;
 use crate::thumbs::ThumbCache;
 use crate::system_icons::SystemIcons;
 use crate::overlays;
+use crate::views;
 
 #[derive(Clone, Debug, Default)]
 pub struct LaunchOptions {
@@ -2957,6 +2958,7 @@ impl eframe::App for FilezApp {
         }
 
         overlays::show(ctx, self);
+        views::show_drag_preview(ctx, self);
         self.drain_actions(ctx);
 
         // Keep polling animations alive.
