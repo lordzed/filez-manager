@@ -2,6 +2,14 @@
 
 All notable changes to FileZ Manager are documented here.
 
+## [0.1.7] - 2026-12-29
+
+### Added
+- AppStream metadata and matching desktop integration for Linux packages and the AppImage.
+
+### Changed
+- The Recent sidebar now lists folder names only.
+
 ## [0.1.6] - 2026-12-29
 
 ### Added
