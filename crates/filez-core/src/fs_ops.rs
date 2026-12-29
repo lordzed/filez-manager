@@ -499,6 +499,34 @@ pub fn default_trash_root() -> PathBuf {
     }
 }
 
+/// Create a symbolic link in the destination without replacing existing entries.
+#[cfg(unix)]
+pub fn create_drop_link(source: &Path, destination: &Path) -> io::Result<PathBuf> {
+    fs::symlink_metadata(source)?;
+    let name = source.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Source has no file name"))?;
+    let target = if source.is_absolute() { source.to_path_buf() } else { std::env::current_dir()?.join(source) };
+    for index in 0..10_000 {
+        let candidate = if index == 0 {
+            destination.join(name)
+        } else {
+            let mut label = name.to_os_string();
+            label.push(if index == 1 { " (link)".to_owned() } else { format!(" (link {index})") });
+            destination.join(label)
+        };
+        match std::os::unix::fs::symlink(&target, &candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "No available link name"))
+}
+
+#[cfg(not(unix))]
+pub fn create_drop_link(_source: &Path, _destination: &Path) -> io::Result<PathBuf> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "Symbolic links are unavailable"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -657,42 +685,10 @@ composefs / overlay ro 0 0
         let err = spawn_terminal_with(dir.path(), |_| false).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
     }
-}
 
-/// Create a symbolic link in the destination without replacing existing entries.
-#[cfg(unix)]
-pub fn create_drop_link(source: &Path, destination: &Path) -> io::Result<PathBuf> {
-    fs::symlink_metadata(source)?;
-    let name = source.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Source has no file name"))?;
-    let target = if source.is_absolute() { source.to_path_buf() } else { std::env::current_dir()?.join(source) };
-    for index in 0..10_000 {
-        let candidate = if index == 0 {
-            destination.join(name)
-        } else {
-            let mut label = name.to_os_string();
-            label.push(if index == 1 { " (link)".to_owned() } else { format!(" (link {index})") });
-            destination.join(label)
-        };
-        match std::os::unix::fs::symlink(&target, &candidate) {
-            Ok(()) => return Ok(candidate),
-            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(err),
-        }
-    }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, "No available link name"))
-}
-
-#[cfg(not(unix))]
-pub fn create_drop_link(_source: &Path, _destination: &Path) -> io::Result<PathBuf> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "Symbolic links are unavailable"))
-}
-
-#[cfg(all(test, unix))]
-mod drop_link_tests {
-    use super::*;
-
+    #[cfg(unix)]
     #[test]
-    fn links_preserve_sources_and_do_not_replace_existing_items() {
+    fn drop_links_preserve_sources_and_do_not_replace_existing_items() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let source = dir.path().join("source.txt");
         let dest = dir.path().join("destination");
@@ -706,8 +702,9 @@ mod drop_link_tests {
         assert_eq!(fs::read_to_string(link).expect("read linked file"), "original");
     }
 
+    #[cfg(unix)]
     #[test]
-    fn links_directories_and_rejects_missing_sources() {
+    fn drop_links_directories_and_reject_missing_sources() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let source = dir.path().join("folder");
         let dest = dir.path().join("destination");

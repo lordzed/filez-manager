@@ -92,7 +92,7 @@ pub(crate) fn show_drop_menu(ctx: &Context, app: &mut FilezApp) {
         .show(ctx, |ui| {
             Frame::new()
                 .fill(col(pal.chrome))
-                .stroke(Stroke::new(1.0, col(pal.border)))
+                .stroke(Stroke::new(1.0_f32, col(pal.border)))
                 .corner_radius(CornerRadius::same(7))
                 .inner_margin(Margin::same(6))
                 .show(ui, |ui| {

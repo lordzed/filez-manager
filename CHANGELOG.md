@@ -2,6 +2,16 @@
 
 All notable changes to FileZ Manager are documented here.
 
+## [0.1.9] - 2026-12-29
+
+### Added
+- Drop action menu after dragging and dropping files, with Copy Here, Move Here, Link Here, and Cancel choices.
+- Symbolic link creation from drops, with collision-safe naming and undo support.
+- Context menu icons for background actions and file operations.
+
+### Fixed
+- Clippy float literal warnings in the new drop menu.
+
 ## [0.1.8] - 2026-12-29
 
 ### Added
