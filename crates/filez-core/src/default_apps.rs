@@ -66,6 +66,17 @@ pub fn load() -> Vec<FormatApps> {
     }).collect()
 }
 
+/// Set a format's default across its known MIME aliases.
+pub fn set_format_default(mime: &str, app: &DesktopApp) -> std::io::Result<()> {
+    let format = FORMATS.iter().find(|f| f.mime == mime || f.aliases.contains(&mime))
+        .ok_or_else(|| std::io::Error::other("Unknown file format"))?;
+    desktop_apps::set_default(format.mime, app)?;
+    for alias in format.aliases {
+        desktop_apps::set_default(alias, app)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

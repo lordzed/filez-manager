@@ -223,6 +223,48 @@ fn menu_item(ui: &mut Ui, app: &mut FilezApp, label: &str, action: Action) -> bo
     }
 }
 
+fn menu_icon_item(ui: &mut Ui, app: &mut FilezApp, label: &str, icon: UiIcon, action: Action) -> bool {
+    let theme_name = match icon {
+        UiIcon::Copy => "edit-copy",
+        UiIcon::Cut => "edit-cut",
+        UiIcon::Duplicate => "edit-duplicate",
+        UiIcon::CopyPath => "insert-link",
+        UiIcon::CopyName => "format-text-normal",
+        UiIcon::Edit => "document-edit",
+        UiIcon::Archive => "package-x-generic",
+        UiIcon::Trash => "user-trash",
+        UiIcon::Delete => "edit-delete",
+        _ => "",
+    };
+    let texture = if theme_name.is_empty() {
+        None
+    } else {
+        app.system_icons.symbolic_texture(ui.ctx(), vec![theme_name.into()])
+    };
+    let fg = col(app.palette.text_secondary);
+    let response = if let Some(texture) = texture {
+        ui.add(egui::Button::image_and_text(
+            egui::Image::new((texture, vec2(16.0, 16.0))).tint(fg),
+            label,
+        ))
+    } else {
+        let response = ui.button(format!("     {label}"));
+        let rect = Rect::from_center_size(
+            pos2(response.rect.left() + 10.0, response.rect.center().y),
+            vec2(16.0, 16.0),
+        );
+        icons::ui_icon(ui.painter(), rect, icon, fg);
+        response
+    };
+    if response.clicked() {
+        app.act(action);
+        ui.close_menu();
+        true
+    } else {
+        false
+    }
+}
+
 pub(crate) fn default_open_item(ui: &mut Ui, app: &mut FilezApp, path: &std::path::Path) {
     let Some(default) = app.default_app_for(path) else { return };
     let label = format!("Open with {}", default.name);
@@ -275,11 +317,11 @@ fn entry_menu(ui: &mut Ui, app: &mut FilezApp, pane: usize, entry: &FileEntry, s
         }
         ui.separator();
     }
-    let _ = menu_item(ui, app, "Copy", Action::CopySelection.in_pane(pane));
-    let _ = menu_item(ui, app, "Cut", Action::CutSelection.in_pane(pane));
-    let _ = menu_item(ui, app, "Duplicate", Action::DuplicateSelection.in_pane(pane));
-    let _ = menu_item(ui, app, "Copy Path", Action::CopyPath.in_pane(pane));
-    let _ = menu_item(ui, app, "Copy Name", Action::CopyName.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "Copy", UiIcon::Copy, Action::CopySelection.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "Cut", UiIcon::Cut, Action::CutSelection.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "Duplicate", UiIcon::Duplicate, Action::DuplicateSelection.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "Copy Path", UiIcon::CopyPath, Action::CopyPath.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "Copy Name", UiIcon::CopyName, Action::CopyName.in_pane(pane));
     ui.separator();
     ui.menu_button("Color Tag", |ui| {
         for (color, label) in [("none", "Clear Tag"), ("red", "Red"), ("orange", "Orange"), ("yellow", "Yellow"), ("green", "Green"), ("blue", "Blue"), ("purple", "Purple")] {
@@ -311,20 +353,20 @@ fn entry_menu(ui: &mut Ui, app: &mut FilezApp, pane: usize, entry: &FileEntry, s
     });
     ui.separator();
     if sel_count > 1 {
-        let _ = menu_item(ui, app, "Batch Rename…", Action::BatchRename.in_pane(pane));
+        let _ = menu_icon_item(ui, app, "Batch Rename…", UiIcon::Edit, Action::BatchRename.in_pane(pane));
     } else {
-        let _ = menu_item(ui, app, "Rename…", Action::RenameSelection.in_pane(pane));
+        let _ = menu_icon_item(ui, app, "Rename…", UiIcon::Edit, Action::RenameSelection.in_pane(pane));
     }
-    let _ = menu_item(ui, app, "Compress to ZIP…", Action::Compress.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "Compress to ZIP…", UiIcon::Archive, Action::Compress.in_pane(pane));
     if archive_kind {
         let _ = menu_item(ui, app, "Extract Here", Action::ExtractHere(entry.path.clone()).in_pane(pane));
     }
     if !entry.is_dir && !archive_kind {
-        let _ = menu_item(ui, app, "Open in Editor", Action::OpenEditor.in_pane(pane));
+        let _ = menu_icon_item(ui, app, "Open in Editor", UiIcon::Edit, Action::OpenEditor.in_pane(pane));
     }
     ui.separator();
-    let _ = menu_item(ui, app, "Move to Trash", Action::TrashSelection.in_pane(pane));
-    let _ = menu_item(ui, app, "Delete Permanently…", Action::DeletePermanently.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "Move to Trash", UiIcon::Trash, Action::TrashSelection.in_pane(pane));
+    let _ = menu_icon_item(ui, app, "Delete Permanently…", UiIcon::Delete, Action::DeletePermanently.in_pane(pane));
 }
 
 fn background_menu(ui: &mut Ui, app: &mut FilezApp, pane: usize) {
@@ -386,7 +428,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
     painter.rect_filled(rect, CornerRadius::ZERO, mix(col(pal.content), col(pal.chrome), 0.55));
     painter.line_segment(
         [pos2(rect.left(), rect.bottom() - 0.5), pos2(rect.right(), rect.bottom() - 0.5)],
-        Stroke::new(1.0_f32, col(pal.border)),
+        Stroke::new(1.0, col(pal.border)),
     );
 
     let sorting = app.resolved_for_tab(pane, tab_idx).sort;
@@ -412,7 +454,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
         let pill = r.shrink2(vec2(3.0, 3.0));
         if selected {
             painter.rect_filled(pill, CornerRadius::same(6), mix(col(pal.content), col(pal.accent), 0.17));
-            painter.rect_stroke(pill, CornerRadius::same(6), Stroke::new(1.0_f32, alpha(col(pal.accent), 95)), StrokeKind::Inside);
+            painter.rect_stroke(pill, CornerRadius::same(6), Stroke::new(1.0, alpha(col(pal.accent), 95)), StrokeKind::Inside);
         } else if response.hovered() {
             painter.rect_filled(pill, CornerRadius::same(6), col(pal.hover));
         }
@@ -430,7 +472,7 @@ fn list_header(ui: &mut Ui, app: &mut FilezApp, pane: usize, tab_idx: usize, pal
         if right < rect.right() - 1.0 {
             painter.line_segment(
                 [pos2(right, rect.top() + 8.0), pos2(right, rect.bottom() - 8.0)],
-                Stroke::new(1.0_f32, alpha(col(pal.border), 150)),
+                Stroke::new(1.0, alpha(col(pal.border), 150)),
             );
         }
         let hint = if selected { "Click to reverse sort direction" } else { "Click to sort" };

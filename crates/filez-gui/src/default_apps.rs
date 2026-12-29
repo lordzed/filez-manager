@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use filez_core::default_apps::{self, FormatApps};
-use filez_core::desktop_apps::{self, DesktopApp};
+use filez_core::desktop_apps::DesktopApp;
 
 #[derive(Default)]
 pub(crate) struct DefaultAppsState {
@@ -27,7 +27,7 @@ impl DefaultAppsState {
         match thread::Builder::new().name("filez-default-apps".into()).spawn(move || {
             let result = (|| {
                 if let Some((mime, app)) = change {
-                    desktop_apps::set_default(&mime, &app).map_err(|e| e.to_string())?;
+                    default_apps::set_format_default(&mime, &app).map_err(|e| e.to_string())?;
                 }
                 Ok(default_apps::load())
             })();

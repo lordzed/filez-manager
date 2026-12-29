@@ -376,7 +376,12 @@ pub fn free_space(path: &Path) -> Option<u64> {
 /// Open a file or folder with the desktop's default handler.
 pub fn open_path(path: &Path) -> io::Result<()> {
     if !path.is_dir() && crate::appimage::is_appimage(path) {
-        return crate::appimage::open_in_appmanager(path);
+        let app = crate::desktop_apps::default_for_mime("application/vnd.appimage")
+            .or_else(|| crate::desktop_apps::default_for_mime("application/x-iso9660-appimage"));
+        return match app {
+            Some(app) => crate::desktop_apps::open_with(&app, path),
+            None => crate::appimage::open_in_appmanager(path),
+        };
     }
     open::that_detached(path).map_err(|e| io::Error::other(e.to_string()))
 }

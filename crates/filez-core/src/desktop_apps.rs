@@ -113,16 +113,39 @@ pub fn default_for(path: &Path) -> Option<DesktopApp> {
     default_for_mime(&file_mime(path)?)
 }
 
+// GIO understands quoted Exec entries that some xdg-mime versions skip.
+fn gio_default_id(output: &str) -> Option<String> {
+    let line = output.lines().next()?;
+    if !line.starts_with("Default application for ") {
+        return None;
+    }
+    let id = line.split_once(": ")?.1.trim();
+    (!id.is_empty()).then(|| id.to_owned())
+}
+
+fn default_id(mime: &str) -> Option<String> {
+    match Command::new("gio").env("LC_ALL", "C").args(["mime", mime]).output() {
+        Ok(output) => {
+            if !output.status.success() {
+                return None;
+            }
+            gio_default_id(&String::from_utf8_lossy(&output.stdout))
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            let output = Command::new("xdg-mime").args(["query", "default", mime]).output().ok()?;
+            if !output.status.success() {
+                return None;
+            }
+            let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            (!id.is_empty()).then_some(id)
+        }
+        Err(_) => None,
+    }
+}
+
 /// Resolve the current desktop default for a MIME type.
 pub fn default_for_mime(mime: &str) -> Option<DesktopApp> {
-    let output = Command::new("xdg-mime").args(["query", "default", mime]).output().ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let id = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-    if id.is_empty() {
-        return None;
-    }
+    let id = default_id(mime)?;
     for root in application_dirs() {
         for entry in WalkDir::new(&root).follow_links(false).into_iter().filter_map(Result::ok) {
             let path = entry.path();
@@ -148,13 +171,17 @@ pub fn desktop_id(app: &DesktopApp) -> Option<String> {
 /// Set and verify the desktop default for a MIME type.
 pub fn set_default(mime: &str, app: &DesktopApp) -> io::Result<()> {
     let id = desktop_id(app).ok_or_else(|| io::Error::other("Application is not registered"))?;
-    let output = Command::new("xdg-mime").args(["default", &id, mime]).output()
-        .map_err(|err| io::Error::new(err.kind(), format!("Could not run xdg-mime: {err}")))?;
+    let output = match Command::new("gio").args(["mime", mime, &id]).output() {
+        Ok(output) => output,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            Command::new("xdg-mime").args(["default", &id, mime]).output()?
+        }
+        Err(err) => return Err(io::Error::new(err.kind(), format!("Could not set the default: {err}"))),
+    };
     if !output.status.success() {
         return Err(io::Error::other(format!("Could not change the default: {}", String::from_utf8_lossy(&output.stderr).trim())));
     }
-    let check = Command::new("xdg-mime").args(["query", "default", mime]).output()?;
-    if !check.status.success() || String::from_utf8_lossy(&check.stdout).trim() != id {
+    if default_id(mime).as_deref() != Some(id.as_str()) {
         return Err(io::Error::other("The desktop did not confirm the new default"));
     }
     Ok(())
@@ -175,6 +202,47 @@ pub fn open_with(app: &DesktopApp, path: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_gio_default_with_unicode_quotes() {
+        assert_eq!(
+            gio_default_id("Default application for “application/pdf”: viewer.desktop\nRegistered applications:\n"),
+            Some("viewer.desktop".into())
+        );
+        assert_eq!(gio_default_id("No default application for application/pdf"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn saves_quoted_desktop_entry_in_isolated_profile() {
+        const CHILD: &str = "FILEZ_TEST_ASSOCIATION_CHILD";
+        if let Some(root) = std::env::var_os(CHILD) {
+            let entry = PathBuf::from(root).join("data/applications/test-viewer.desktop");
+            let app = parse_entry(entry, "[Desktop Entry]\nType=Application\nName=Test Viewer\nExec=\"/usr/bin/true\" %f\nMimeType=application/pdf;\n", false).unwrap();
+            set_default("application/pdf", &app).unwrap();
+            assert_eq!(default_for_mime("application/pdf").unwrap().name, "Test Viewer");
+            return;
+        }
+        if Command::new("gio").arg("version").output().is_err() {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let config = tmp.path().join("config");
+        fs::create_dir_all(data.join("applications")).unwrap();
+        fs::create_dir_all(&config).unwrap();
+        fs::write(data.join("applications/test-viewer.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Test Viewer\nExec=\"/usr/bin/true\" %f\nMimeType=application/pdf;\n").unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "desktop_apps::tests::saves_quoted_desktop_entry_in_isolated_profile"])
+            .env(CHILD, tmp.path())
+            .env("XDG_DATA_HOME", data)
+            .env("XDG_CONFIG_HOME", config)
+            .env("XDG_DATA_DIRS", tmp.path().join("empty"))
+            .env("XDG_CONFIG_DIRS", tmp.path().join("empty"))
+            .status().unwrap();
+        assert!(status.success());
+    }
 
     #[test]
     fn reads_only_application_entry() {

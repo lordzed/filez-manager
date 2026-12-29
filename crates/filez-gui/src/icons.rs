@@ -214,6 +214,14 @@ pub enum UiIcon {
     Folder,
     Sort,
     More,
+    Copy,
+    Cut,
+    Duplicate,
+    CopyPath,
+    CopyName,
+    Edit,
+    Archive,
+    Delete,
 }
 
 /// Draw `icon` inside `rect` using a 24-unit design grid.
@@ -381,6 +389,46 @@ pub fn ui_icon(painter: &Painter, rect: Rect, icon: UiIcon, color: Color32) {
         }
         UiIcon::Stop => {
             painter.rect_filled(Rect::from_min_max(p(6.5, 6.5), p(17.5, 17.5)), egui::CornerRadius::same(2), color);
+        }
+        UiIcon::Copy | UiIcon::Duplicate => {
+            poly(&[(7.0, 16.0), (4.5, 16.0), (4.5, 4.5), (15.5, 4.5), (15.5, 7.0)], false, st);
+            painter.rect_stroke(Rect::from_min_max(p(8.0, 8.0), p(19.5, 20.0)), egui::CornerRadius::same(2), st, StrokeKind::Middle);
+            if icon == UiIcon::Duplicate {
+                line((11.0, 14.0), (16.5, 14.0));
+                line((13.75, 11.25), (13.75, 16.75));
+            }
+        }
+        UiIcon::Cut => {
+            painter.circle_stroke(p(7.0, 17.0), 2.7 * u, st);
+            painter.circle_stroke(p(17.0, 17.0), 2.7 * u, st);
+            line((8.5, 14.5), (17.5, 4.5));
+            line((15.5, 14.5), (6.5, 4.5));
+        }
+        UiIcon::CopyPath => {
+            poly(&[(10.0, 15.0), (8.0, 17.0), (5.0, 17.0), (3.5, 15.5), (3.5, 13.0), (8.0, 8.5), (11.0, 8.5)], false, st);
+            poly(&[(14.0, 9.0), (16.0, 7.0), (19.0, 7.0), (20.5, 8.5), (20.5, 11.0), (16.0, 15.5), (13.0, 15.5)], false, st);
+            line((8.5, 15.5), (15.5, 8.5));
+        }
+        UiIcon::CopyName => {
+            for y in [7.0, 12.0, 17.0] {
+                line((5.0, y), (19.0, y));
+            }
+        }
+        UiIcon::Edit => {
+            poly(&[(5.0, 19.0), (6.0, 14.5), (16.5, 4.0), (20.0, 7.5), (9.5, 18.0), (5.0, 19.0)], false, st);
+            line((14.5, 6.0), (18.0, 9.5));
+        }
+        UiIcon::Archive => {
+            painter.rect_stroke(Rect::from_min_max(p(4.5, 5.0), p(19.5, 19.5)), egui::CornerRadius::same(2), st, StrokeKind::Middle);
+            line((4.5, 9.0), (19.5, 9.0));
+            line((10.0, 13.0), (14.0, 13.0));
+        }
+        UiIcon::Delete => {
+            line((5.0, 7.0), (19.0, 7.0));
+            poly(&[(8.0, 7.0), (8.0, 4.5), (16.0, 4.5), (16.0, 7.0)], false, st);
+            poly(&[(6.5, 7.0), (7.5, 20.0), (16.5, 20.0), (17.5, 7.0)], false, st);
+            line((10.0, 11.0), (14.0, 16.0));
+            line((14.0, 11.0), (10.0, 16.0));
         }
         UiIcon::Trash => {
             line((4.5, 7.0), (19.5, 7.0));

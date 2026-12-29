@@ -3029,15 +3029,7 @@ fn default_apps_settings(ui: &mut Ui, app: &mut FilezApp, pal: &ThemePalette) {
                             for candidate in &row.apps {
                                 let selected = row.current.as_ref().is_some_and(|a| a.entry == candidate.entry);
                                 if ui.selectable_label(selected, &candidate.name).clicked() && !selected {
-                                    let mime = if candidate.mime_types.contains(&row.mime) {
-                                        row.mime.clone()
-                                    } else if candidate.mime_types.iter().any(|m| m == format.mime) {
-                                        format.mime.to_owned()
-                                    } else {
-                                        format.aliases.iter().find(|m| candidate.mime_types.iter().any(|v| v == **m))
-                                            .copied().unwrap_or(format.mime).to_owned()
-                                    };
-                                    change = Some((mime, candidate.clone()));
+                                    change = Some((format.mime.to_owned(), candidate.clone()));
                                 }
                             }
                         });
