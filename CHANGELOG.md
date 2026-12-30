@@ -2,6 +2,11 @@
 
 All notable changes to FileZ Manager are documented here.
 
+## [0.1.12] - 2026-12-30
+
+### Fixed
+- Changed the AppStream metadata icon to an HTTPS remote icon URL.
+
 ## [0.1.11] - 2026-12-30
 
 ### Fixed
