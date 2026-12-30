@@ -2,6 +2,11 @@
 
 All notable changes to FileZ Manager are documented here.
 
+## [0.1.11] - 2026-12-30
+
+### Fixed
+- Added the `filez-manager` stock icon to the AppStream metadata.
+
 ## [0.1.10] - 2026-12-30
 
 ### Fixed

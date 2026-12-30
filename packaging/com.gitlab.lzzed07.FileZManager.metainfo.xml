@@ -10,6 +10,7 @@
     <p>Find files with indexed search, organize them with color tags, and preview content with Quick Look. The transfer queue supports pausing and resuming copy and move operations. Other tools include batch renaming, duplicate finding and a command palette.</p>
   </description>
   <launchable type="desktop-id">com.gitlab.lzzed07.FileZManager.desktop</launchable>
+  <icon type="stock">filez-manager</icon>
   <provides>
     <binary>filez-manager</binary>
   </provides>
@@ -62,6 +63,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.11" date="2026-12-30">
+      <description>
+        <p>Adds the application icon to the AppStream metadata using the installed stock icon name.</p>
+      </description>
+      <url type="details">https://gitlab.com/lzzed07/filez-manager/-/releases/v0.1.11</url>
+    </release>
     <release version="0.1.10" date="2026-12-30">
       <description>
         <p>Fixes the AppStream metadata by setting the Utility category and aligning the desktop entry. The metadata now follows the AppStream template with keywords, project links, input support, and release details.</p>
