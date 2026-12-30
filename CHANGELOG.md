@@ -2,6 +2,12 @@
 
 All notable changes to FileZ Manager are documented here.
 
+## [0.1.10] - 2026-12-30
+
+### Fixed
+- Set the AppStream category to Utility and aligned the desktop entry categories.
+- Completed the AppStream metadata with keywords, project links, input support, minimum display size, and release details from the template.
+
 ## [0.1.9] - 2026-12-29
 
 ### Added

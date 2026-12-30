@@ -108,7 +108,7 @@ single Linux x86_64 AppImage on hosted Linux runners:
   Wayland desktop with OpenGL. It is built on Debian Bookworm, so it needs
   glibc 2.36 or newer on the target system.
 
-Pushing a version tag (for example `git tag v0.1.9 && git push origin v0.1.9`)
+Pushing a version tag (for example `git tag v0.1.10 && git push origin v0.1.10`)
 runs the Linux AppImage builds and creates the releases automatically; branch
 pushes do not start a release pipeline.
 
