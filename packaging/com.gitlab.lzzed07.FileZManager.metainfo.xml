@@ -13,6 +13,9 @@
   <provides>
     <binary>filez-manager</binary>
   </provides>
+  <categories>
+    <category>Utility</category>
+  </categories>
   <url type="homepage">https://gitlab.com/lzzed07/filez-manager</url>
   <url type="bugtracker">https://gitlab.com/lzzed07/filez-manager/-/issues</url>
   <developer id="com.gitlab.lzzed07">
